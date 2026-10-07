@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { saveSettings, useAppState } from "@/lib/store";
+import { saveSettings, syncRoutines, useAppState } from "@/lib/store";
 import { cloudEnabled, initSync, useSync } from "@/lib/sync";
 import { registerServiceWorker } from "@/lib/push";
 import { toDate, todayYmd } from "@/lib/dates";
@@ -12,9 +12,10 @@ import { Icon } from "./Icon";
 import { FolderEditor, ListEditor } from "./ListEditor";
 import { Login } from "./Login";
 import { SettingsEditor } from "./Settings";
+import { RoutineEditor, RoutinesView } from "./Routines";
 import { MoveNotice } from "./MoveNotice";
 import { QuickAdd } from "./QuickAdd";
-import { Sheet } from "./Sheet";
+import { Segmented, Sheet } from "./Sheet";
 import { ListNav, Logo, Rail, type Place } from "./Sidebar";
 import { CalendarPanel } from "./CalendarPanel";
 import { TaskEditor } from "./TaskEditor";
@@ -28,6 +29,8 @@ type Modal =
   | { type: "quick"; defaults?: Draft }
   | { type: "settings" }
   | { type: "checkin"; id: string }
+  | { type: "routine"; id?: string }
+  | { type: "event"; draft?: Draft }
   | null;
 
 const ASK_WINDOW_MS = 12 * 60 * 60 * 1000;
@@ -69,6 +72,12 @@ function Planner() {
       return [];
     }
   });
+
+  // Routines keep two weeks of slots on the calendar; top them up when the app opens and each new day.
+  const day = todayYmd(new Date(now));
+  useEffect(() => {
+    syncRoutines();
+  }, [day]);
 
   // Keep the reminder server's idea of "3pm" in step with wherever the user is.
   useEffect(() => {
@@ -126,13 +135,15 @@ function Planner() {
       openFolder: (id) => setModal({ type: "folder", id }),
       openQuickAdd: (defaults) => setModal({ type: "quick", defaults }),
       openSettings: () => setModal({ type: "settings" }),
+      openRoutine: (id) => setModal({ type: "routine", id }),
+      openEvent: (draft) => setModal({ type: "event", draft }),
     }),
     [],
   );
 
   const pick = (p: Place) => {
     setPlaceState(p);
-    if (p !== "calendar") setLastView(p);
+    if (p !== "calendar" && p !== "routines") setLastView(p);
     setDrawer(false);
   };
 
@@ -162,8 +173,10 @@ function Planner() {
         <main className="flex min-w-0 flex-1 flex-col">
           {onCalendar ? (
             <CalendarView onMenu={() => setDrawer(true)} jump={jump} onShown={setShownDay} />
+          ) : safePlace === "routines" ? (
+            <RoutinesView onMenu={() => setDrawer(true)} />
           ) : (
-            <TaskList view={safePlace as ViewId} onMenu={() => setDrawer(true)} onPick={pick} />
+            <TaskList key={safePlace} view={safePlace as ViewId} onMenu={() => setDrawer(true)} onPick={pick} />
           )}
         </main>
 
@@ -202,6 +215,8 @@ function Planner() {
         {modal?.type === "list" && <ListEditor listId={modal.id} onClose={close} />}
         {modal?.type === "folder" && <FolderEditor folderId={modal.id} onClose={close} />}
         {modal?.type === "settings" && <SettingsEditor onClose={close} />}
+        {modal?.type === "routine" && <RoutineEditor key={modal.id ?? "new"} routineId={modal.id} onClose={close} />}
+        {modal?.type === "event" && <TaskEditor key="event" draft={{ ...modal.draft, kind: "fixed" }} onClose={close} />}
         {modal?.type === "checkin" && (
           <CheckIn
             taskId={modal.id}
@@ -213,7 +228,17 @@ function Planner() {
         )}
         {(!modal || staleCheckin) && !drawer && pendingCheckin && <CheckIn key={pendingCheckin} taskId={pendingCheckin} onClose={() => markAsked(pendingCheckin)} />}
         {modal?.type === "quick" && (
-          <Sheet title="Add task" onClose={close}>
+          <Sheet title="Add" onClose={close}>
+            <Segmented
+              className="mb-4 w-full"
+              value="task"
+              onChange={(v) => (v === "event" ? ui.openEvent() : v === "routine" ? ui.openRoutine() : null)}
+              options={[
+                { value: "task", label: "Task" },
+                { value: "event", label: "Event" },
+                { value: "routine", label: "Routine" },
+              ]}
+            />
             <QuickAdd autoFocus defaults={modal.defaults} onAdded={close} />
             <p className="mt-3 text-[12px] leading-relaxed text-muted">
               Try: <span className="text-ink">Dentist fri 2pm @fixed</span>,{" "}

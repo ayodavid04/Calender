@@ -9,7 +9,7 @@ import type { List, ViewId } from "@/lib/types";
 import { Icon } from "./Icon";
 import { useUI } from "./ui";
 
-export type Place = "calendar" | ViewId;
+export type Place = "calendar" | "routines" | ViewId;
 
 type IconName = Parameters<typeof Icon>[0]["name"];
 
@@ -103,6 +103,7 @@ export function ListNav({ current, onPick }: { current: Place; onPick: (p: Place
     <nav className="thin-scroll flex h-full flex-col overflow-y-auto px-3 pb-3">
       <div className="space-y-px">
         {SMART.map((s) => row(s.view, s.label, <Icon name={s.icon} size={16} />, counts[s.view], s.view === "overdue" ? "danger" : undefined))}
+        {row("routines", "Routines", <Icon name="repeat" size={16} />, (state.routines ?? []).filter((r) => r.active).length)}
       </div>
 
       <div className="mb-1 mt-6 flex items-center justify-between pl-2.5 pr-1">

@@ -33,6 +33,7 @@ export function merge(a: AppState, b: AppState, now = Date.now()): AppState {
     tasks: [...tasks.values()].sort((x, y) => (x.createdAt === y.createdAt ? (x.id < y.id ? -1 : 1) : x.createdAt < y.createdAt ? -1 : 1)),
     lists: meta.lists,
     folders: meta.folders,
+    routines: meta.routines ?? [],
     settings: { ...a.settings, ...meta.settings },
     metaUpdatedAt: meta.metaUpdatedAt,
     deleted,
@@ -42,6 +43,14 @@ export function merge(a: AppState, b: AppState, now = Date.now()): AppState {
 /** True when two copies hold the same data (ignores task order). */
 export function sameState(a: AppState, b: AppState): boolean {
   const norm = (s: AppState) =>
-    JSON.stringify({ ...s, tasks: [...s.tasks].sort((x, y) => (x.id < y.id ? -1 : 1)), deleted: s.deleted ?? {} });
+    JSON.stringify([
+      [...s.tasks].sort((x, y) => (x.id < y.id ? -1 : 1)),
+      s.lists,
+      s.folders,
+      s.routines ?? [],
+      s.settings,
+      s.metaUpdatedAt ?? null,
+      s.deleted ?? {},
+    ]);
   return norm(a) === norm(b);
 }

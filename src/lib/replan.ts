@@ -1,5 +1,6 @@
 import { addDays, fmtDay, hm, parseYmd, toDate, ymd } from "./dates";
-import type { List, Settings, Task } from "./types";
+import { allowedDays } from "./routines";
+import type { List, Routine, Settings, Task } from "./types";
 
 /**
  * Moves flexible tasks when something gets in their way. Pure: takes a snapshot, returns what to change.
@@ -14,7 +15,11 @@ import type { List, Settings, Task } from "./types";
  * If it still doesn't fit, it's reported as unplaced.
  */
 
-export type Trigger = { type: "clash"; taskId: string } | { type: "missed"; taskId: string };
+export type Trigger =
+  | { type: "clash"; taskId: string }
+  | { type: "missed"; taskId: string }
+  /** "Find a time for me": put a task with no time into the next good slot. */
+  | { type: "place"; taskId: string };
 
 export interface Move {
   taskId: string;
@@ -39,6 +44,7 @@ export interface ReplanInput {
   tasks: Task[];
   lists: List[];
   settings: Settings;
+  routines?: Routine[];
   now: Date;
   trigger: Trigger;
 }
@@ -60,7 +66,7 @@ const spanOf = (t: Task): Span => {
   return { start, end: start + t.duration * 60000 };
 };
 
-export function replan({ tasks, lists, settings, now, trigger }: ReplanInput): ReplanResult {
+export function replan({ tasks, lists, settings, routines = [], now, trigger }: ReplanInput): ReplanResult {
   const byId = new Map(tasks.map((t) => [t.id, { ...t }]));
   const original = new Map(tasks.map((t) => [t.id, { day: t.day, time: t.time }]));
   const nowMs = roundUp(now.getTime());
@@ -87,11 +93,21 @@ export function replan({ tasks, lists, settings, now, trigger }: ReplanInput): R
   } else {
     const t = byId.get(trigger.taskId);
     if (!t || t.status !== "todo" || t.kind !== "flexible") return { moves: [], unplaced: [] };
-    queue.push({ id: t.id, reason: "because you didn't get to it", from: nowMs });
+    queue.push({ id: t.id, reason: trigger.type === "place" ? "found a free slot" : "because you didn't get to it", from: nowMs });
     floating.add(t.id);
   }
 
+  const routineOf = (t: Task) => (t.routineId ? routines.find((r) => r.id === t.routineId) : undefined);
+
   const windowFor = (t: Task, day: string): Span | null => {
+    // A routine's copy stays inside the routine's own window, on its day (or its week).
+    const routine = routineOf(t);
+    if (routine) {
+      if (!allowedDays(routine, t.occurrence ?? t.day!).includes(day)) return null;
+      const start = toDate(day, routine.window.start).getTime();
+      const end = toDate(day, routine.window.end).getTime();
+      return end > start ? { start, end } : null;
+    }
     const hours = lists.find((l) => l.id === t.listId)?.hours ?? null;
     if (!(hours?.days ?? ALL_DAYS).includes(parseYmd(day).getDay())) return null;
     const start = toDate(day, hours?.start ?? settings.dayStart).getTime();
@@ -157,7 +173,14 @@ export function replan({ tasks, lists, settings, now, trigger }: ReplanInput): R
 
     // A deadline already gone can't be met, so just find the soonest slot.
     const deadlineOk = t.deadline !== null && t.deadline >= ymd(new Date(from));
-    const limit = deadlineOk ? toDate(addDays(t.deadline!, 1), null).getTime() : null;
+    let limit = deadlineOk ? toDate(addDays(t.deadline!, 1), null).getTime() : null;
+    // A routine's copy can't leave its day (or its week).
+    const routine = routineOf(t);
+    if (routine) {
+      const days = allowedDays(routine, t.occurrence ?? t.day!);
+      const end = toDate(addDays(days[days.length - 1], 1), null).getTime();
+      limit = limit === null ? end : Math.min(limit, end);
+    }
 
     const free = findSlot(t, from, limit, (inWay) => inWay.length === 0);
     // Earliest slot that's either free or only holds less important flexible tasks.
@@ -186,7 +209,11 @@ export function replan({ tasks, lists, settings, now, trigger }: ReplanInput): R
     unplaced.push({
       taskId: t.id,
       title: t.title,
-      reason: tooLong(t, from)
+      reason: routine
+        ? routine.freq.type === "perWeek"
+          ? "No room left in its window this week"
+          : "No room left in its window that day"
+        : tooLong(t, from)
         ? "It's longer than its working hours"
         : deadlineOk
           ? `No free time before its deadline (${fmtDay(t.deadline!, now)})`

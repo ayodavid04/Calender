@@ -23,6 +23,30 @@ export interface Task {
   reminders?: number[] | null;
   /** For syncing: the newest version of a task wins. */
   updatedAt?: string;
+  /** Set on the copies a routine puts on the calendar. */
+  routineId?: string | null;
+  /** Which repeat this copy is: the day ("2026-10-07") or week and number ("2026-10-05#1"). */
+  occurrence?: string | null;
+}
+
+export type RoutineFreq =
+  | { type: "daily" }
+  | { type: "days"; days: number[] } // 0 = Sunday ... 6 = Saturday
+  | { type: "perWeek"; times: number };
+
+export interface Routine {
+  id: string;
+  title: string;
+  listId: string | null;
+  duration: number; // minutes
+  freq: RoutineFreq;
+  /** It can only go between these times. */
+  window: { start: string; end: string };
+  /** Where it goes when that time is free. */
+  ideal: string | null;
+  priority: Priority;
+  active: boolean;
+  createdAt: string;
 }
 
 export interface Hours {
@@ -77,7 +101,8 @@ export interface AppState {
   lists: List[];
   folders: Folder[];
   settings: Settings;
-  /** For syncing: when lists, folders or settings last changed. */
+  routines?: Routine[];
+  /** For syncing: when lists, folders, routines or settings last changed. */
   metaUpdatedAt?: string;
   /** For syncing: ids of deleted tasks and when, so a delete on one device sticks. */
   deleted?: Record<string, string>;

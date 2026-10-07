@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
-import { moveLater, toggleDone, useAppState } from "@/lib/store";
+import { useMemo, useState } from "react";
+import { deleteMany, moveLater, setStatusMany, toggleDone, useAppState } from "@/lib/store";
 import { addDays, fmtDay, fmtDuration, fmtTime, toDate, todayYmd } from "@/lib/dates";
 import { buildGroups, isOverdue, viewTitle } from "@/lib/views";
 import type { List, Task, ViewId } from "@/lib/types";
@@ -35,8 +35,18 @@ export function TaskList({ view, onMenu, onPick }: { view: ViewId; onMenu: () =>
 
   const toggle = (key: string) => setFolded(folded.includes(key) ? folded.filter((k) => k !== key) : [...folded, key]);
 
+  // Select several to tick off or delete at once.
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const allIds = groups.flatMap((g) => g.tasks.map((t) => t.id));
+  const pickRow = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  const stopSelecting = () => {
+    setSelecting(false);
+    setSelected([]);
+  };
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col">
       <header className="mx-auto flex w-full max-w-[840px] items-center gap-2.5 px-4 pb-3 pt-[max(0.9rem,env(safe-area-inset-top))] md:px-10 md:pb-4 md:pt-7">
         <button onClick={onMenu} className="-ml-1.5 rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink md:hidden" aria-label="Lists">
           <Icon name="menu" />
@@ -46,6 +56,14 @@ export function TaskList({ view, onMenu, onPick }: { view: ViewId; onMenu: () =>
           {viewTitle(view, state)}
           {total > 0 && view !== "closed" && <span className="ml-2.5 text-[15px] font-normal text-muted tabular-nums">{total}</span>}
         </h1>
+        {total > 0 && (
+          <button
+            onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
+            className={`rounded-[var(--radius-sm)] px-2 py-1.5 text-[13px] font-medium ${selecting ? "text-accent" : "text-muted hover:bg-hover hover:text-ink"}`}
+          >
+            {selecting ? "Cancel" : "Select"}
+          </button>
+        )}
         {currentList && (
           <button onClick={() => ui.openList(currentList.id)} className="rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink" aria-label="Edit list">
             <Icon name="edit" size={16} />
@@ -107,6 +125,9 @@ export function TaskList({ view, onMenu, onPick }: { view: ViewId; onMenu: () =>
                         showList={!currentList}
                         today={today}
                         now={now}
+                        selecting={selecting}
+                        selected={selected.includes(t.id)}
+                        onPick={() => pickRow(t.id)}
                       />
                     ))}
                   </ul>
@@ -116,11 +137,64 @@ export function TaskList({ view, onMenu, onPick }: { view: ViewId; onMenu: () =>
           })}
         </div>
       </div>
+
+      {selecting && (
+        <div className="anim-sheet fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 flex items-center gap-1 rounded-[var(--radius-lg)] bg-ink px-3 py-2 text-canvas shadow-[var(--shadow-float)] md:absolute md:inset-x-auto md:bottom-6 md:left-1/2 md:-translate-x-1/2">
+          <span className="px-2 text-[13px] font-semibold tabular-nums">{selected.length} selected</span>
+          <button
+            onClick={() => setSelected(selected.length === allIds.length ? [] : allIds)}
+            className="rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[13px] text-canvas/75 hover:bg-canvas/10 hover:text-canvas"
+          >
+            {selected.length === allIds.length ? "None" : "All"}
+          </button>
+          <div className="flex-1 md:w-4 md:flex-none" />
+          <button
+            disabled={!selected.length}
+            onClick={() => {
+              setStatusMany(selected, view === "closed" ? "todo" : "done");
+              stopSelecting();
+            }}
+            className="rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[13px] font-medium hover:bg-canvas/10"
+          >
+            {view === "closed" ? "Reopen" : "Done"}
+          </button>
+          <button
+            disabled={!selected.length}
+            onClick={() => {
+              if (confirm(`Delete ${selected.length} item${selected.length === 1 ? "" : "s"}? Routine slots are skipped rather than deleted.`)) {
+                deleteMany(selected);
+                stopSelecting();
+              }
+            }}
+            className="rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[13px] font-medium text-[#ff9a85] hover:bg-canvas/10"
+          >
+            Delete
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
-function TaskRow({ task, list, showList, today, now }: { task: Task; list?: List; showList: boolean; today: string; now: number }) {
+function TaskRow({
+  task,
+  list,
+  showList,
+  today,
+  now,
+  selecting,
+  selected,
+  onPick,
+}: {
+  task: Task;
+  list?: List;
+  showList: boolean;
+  today: string;
+  now: number;
+  selecting: boolean;
+  selected: boolean;
+  onPick: () => void;
+}) {
   const ui = useUI();
   const closed = task.status !== "todo";
   const overdue = isOverdue(task, today);
@@ -133,6 +207,16 @@ function TaskRow({ task, list, showList, today, now }: { task: Task; list?: List
   return (
     <li className="group relative">
       <div className="flex items-center gap-3 rounded-[var(--radius-sm)] px-1.5 py-[9px] transition-colors duration-150 hover:bg-hover">
+        {selecting ? (
+          <button
+            onClick={onPick}
+            className={`flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors ${selected ? "border-accent bg-accent text-accent-ink" : "border-line-strong"}`}
+            aria-label={selected ? "Unselect" : "Select"}
+            aria-pressed={selected}
+          >
+            {selected && <Icon name="check" size={11} />}
+          </button>
+        ) : (
         <button
           onClick={() => toggleDone(task.id)}
           className="flex h-[17px] w-[17px] shrink-0 items-center justify-center rounded-[4px] border-[1.5px] transition-colors duration-200"
@@ -145,8 +229,9 @@ function TaskRow({ task, list, showList, today, now }: { task: Task; list?: List
           {task.status === "done" && <Icon name="check" size={11} className="text-surface" />}
           {task.status === "wont" && <Icon name="x" size={11} className="text-muted" />}
         </button>
+        )}
 
-        <button onClick={() => ui.openEdit(task.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+        <button onClick={() => (selecting ? onPick() : ui.openEdit(task.id))} className="flex min-w-0 flex-1 items-center gap-3 text-left">
           <span className={`min-w-0 flex-1 truncate text-[14px] ${closed ? "text-muted line-through decoration-line-strong" : "text-ink"}`}>
             {task.title}
             {task.kind === "fixed" && <Icon name="lock" size={11} className="ml-1.5 inline -translate-y-px text-muted" />}
@@ -172,7 +257,7 @@ function TaskRow({ task, list, showList, today, now }: { task: Task; list?: List
           </span>
         </button>
 
-        {missed && (
+        {missed && !selecting && (
           <button
             onClick={() => moveLater(task.id)}
             className="shrink-0 rounded-[var(--radius-sm)] border border-line px-2 py-[3px] text-[12px] font-medium text-ink-2 transition-colors hover:border-line-strong hover:bg-surface hover:text-ink"

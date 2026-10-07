@@ -21,6 +21,13 @@ Must cost £0 to run.
   Check-in screen: `src/components/CheckIn.tsx`. Without Supabase keys the app runs on one device as before.
   Reminder sending moved from the planned Supabase pg_cron to a Netlify scheduled function, so
   everything deploys in one place.
+- **Redesign** (7 Oct 2026): TickTick/Reclaim-style UI per the travinyx-site taste rules. App opens on
+  Today; Tasks tabs Today / Next 7 Days / Completed; calendar Day / Week / Month / Agenda.
+- **Step 5 (routines) done** (7 Oct 2026), ahead of Outlook. `src/lib/routines.ts`: every day / certain
+  days / X times a week, a time window and ideal time; copies go on the calendar 14 days ahead as
+  flexible tasks (`routineId`, id `r:<routine>:<occurrence>` so devices agree), move only inside their
+  window and day (or week for X-a-week), streaks. Also: Task / Event / Routine choice when adding,
+  "Find a time for me" on tasks (replan trigger `place`), bulk select with Done / Delete.
 
 ---
 

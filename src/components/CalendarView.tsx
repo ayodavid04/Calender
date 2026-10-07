@@ -69,7 +69,7 @@ export function CalendarView({
         textColor: fixed ? "#fff" : "var(--ink)",
         editable: !done,
         classNames,
-        extendedProps: { kind: t.kind },
+        extendedProps: { kind: t.kind, routine: !!t.routineId },
       };
       if (t.day && t.time) {
         const start = toDate(t.day, t.time);
@@ -289,6 +289,7 @@ function renderEvent(arg: EventContentArg) {
     <div className="fc-ev">
       <div className="fc-ev-title">
         {fixed && <Icon name="lock" size={10} className="mr-1 inline -translate-y-px opacity-80" />}
+        {arg.event.extendedProps.routine && <Icon name="repeat" size={10} className="mr-1 inline -translate-y-px opacity-60" />}
         {arg.event.title}
       </div>
       {arg.timeText && !arg.event.allDay && <div className="fc-ev-time">{arg.timeText}</div>}

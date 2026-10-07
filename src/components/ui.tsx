@@ -12,6 +12,9 @@ export interface UI {
   openFolder: (id?: string) => void;
   openQuickAdd: (defaults?: Draft) => void;
   openSettings: () => void;
+  openRoutine: (id?: string) => void;
+  /** New event: a fixed appointment. */
+  openEvent: (draft?: Draft) => void;
 }
 
 export const UIContext = createContext<UI | null>(null);

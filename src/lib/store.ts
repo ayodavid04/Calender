@@ -2,7 +2,9 @@
 
 import { useSyncExternalStore } from "react";
 import { replan, type ReplanResult, type Trigger } from "./replan";
-import { DEFAULT_SETTINGS, type AppState, type Folder, type List, type Settings, type Task } from "./types";
+import { todayYmd } from "./dates";
+import { routineCopiesToAdd, staleRoutineCopies } from "./routines";
+import { DEFAULT_SETTINGS, type AppState, type Folder, type List, type Routine, type Settings, type Task } from "./types";
 
 // Always saved in this browser; when signed in, sync.ts also keeps it in Supabase.
 const KEY = "planner:v1";
@@ -51,7 +53,8 @@ function stampChanges(prev: AppState, next: AppState): AppState {
   const kept = new Set(next.tasks.map((t) => t.id));
   const deleted = { ...(next.deleted ?? {}) };
   for (const t of prev.tasks) if (!kept.has(t.id)) deleted[t.id] = now;
-  const metaChanged = prev.lists !== next.lists || prev.folders !== next.folders || prev.settings !== next.settings;
+  const metaChanged =
+    prev.lists !== next.lists || prev.folders !== next.folders || prev.settings !== next.settings || prev.routines !== next.routines;
   return { ...next, tasks, deleted, metaUpdatedAt: metaChanged ? now : next.metaUpdatedAt };
 }
 
@@ -224,7 +227,7 @@ export const dismissNotice = () => setNotice(null);
 
 function runReplan(trigger: Trigger): ReplanResult {
   const s = getState();
-  const result = replan({ tasks: s.tasks, lists: s.lists, settings: s.settings, now: new Date(), trigger });
+  const result = replan({ tasks: s.tasks, lists: s.lists, settings: s.settings, routines: s.routines ?? [], now: new Date(), trigger });
   if (!result.moves.length && !result.unplaced.length) return result;
 
   const touched = new Set([...result.moves.map((m) => m.taskId), ...result.unplaced.map((u) => u.taskId)]);
@@ -266,6 +269,65 @@ export function placed(id: string) {
 /** "Didn't do it": move the task to the next free slot. */
 export function moveLater(id: string) {
   return runReplan({ type: "missed", taskId: id });
+}
+
+/** "Find a time for me": the app picks the slot. */
+export function findTime(id: string) {
+  return runReplan({ type: "place", taskId: id });
+}
+
+/* ---------- Several at once ---------- */
+
+export function setStatusMany(ids: string[], status: Task["status"]) {
+  const s = getState();
+  const set = new Set(ids);
+  const closedAt = status === "todo" ? null : new Date().toISOString();
+  commit({ ...s, tasks: s.tasks.map((t) => (set.has(t.id) ? { ...t, status, closedAt } : t)) });
+}
+
+/** Deletes tasks. A routine's copy is marked Won't Do instead, or the routine would just put it back. */
+export function deleteMany(ids: string[]) {
+  const s = getState();
+  const set = new Set(ids);
+  const closedAt = new Date().toISOString();
+  commit({
+    ...s,
+    tasks: s.tasks
+      .filter((t) => !set.has(t.id) || t.routineId)
+      .map((t) => (set.has(t.id) && t.routineId ? { ...t, status: "wont" as const, closedAt } : t)),
+  });
+}
+
+/* ---------- Routines ---------- */
+
+/** Tops up routine copies for the next two weeks and clears copies of paused or deleted routines. */
+export function syncRoutines() {
+  const s = getState();
+  const now = new Date();
+  const stale = new Set(staleRoutineCopies(s, now));
+  const base = stale.size ? { ...s, tasks: s.tasks.filter((t) => !stale.has(t.id)) } : s;
+  const added = routineCopiesToAdd(base, now);
+  if (!stale.size && !added.length) return;
+  commit({ ...base, tasks: [...base.tasks, ...added] });
+}
+
+export function saveRoutine(r: Omit<Routine, "id" | "createdAt"> & { id?: string }) {
+  const s = getState();
+  const today = todayYmd();
+  const existing = r.id ? (s.routines ?? []).find((x) => x.id === r.id) : undefined;
+  const routine: Routine = existing ? { ...existing, ...r, id: existing.id } : { ...r, id: uid(), createdAt: new Date().toISOString() };
+  const routines = existing ? (s.routines ?? []).map((x) => (x.id === routine.id ? routine : x)) : [...(s.routines ?? []), routine];
+  // Changing a routine replaces its upcoming copies; done ones stay for the streak.
+  const tasks = existing ? s.tasks.filter((t) => !(t.routineId === routine.id && t.status === "todo" && (t.day ?? "") >= today)) : s.tasks;
+  commit({ ...s, routines, tasks });
+  syncRoutines();
+  return routine;
+}
+
+export function deleteRoutine(id: string) {
+  const s = getState();
+  commit({ ...s, routines: (s.routines ?? []).filter((r) => r.id !== id) });
+  syncRoutines();
 }
 
 export function deleteFolder(id: string) {
