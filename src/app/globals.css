@@ -411,6 +411,53 @@ button:disabled {
   opacity: 0.92;
 }
 
+/* Agenda */
+.fc .fc-list {
+  border: 0;
+}
+
+.fc .fc-list-day-cushion {
+  background: var(--canvas);
+  padding: 18px 8px 6px;
+  text-align: left;
+}
+
+.fc .fc-list-day th {
+  border: 0;
+}
+
+.fc .fc-list-event td {
+  border-color: var(--line);
+  border-left: 0;
+  border-right: 0;
+  padding: 10px 8px;
+}
+
+.fc .fc-list-event:hover td {
+  background: var(--hover);
+}
+
+.fc .fc-list-event-time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  width: 1%;
+  white-space: nowrap;
+}
+
+.fc .fc-list-event-title .fc-ev {
+  padding: 0;
+}
+
+.fc .fc-list-event-dot {
+  border-radius: 3px;
+  border-width: 4px;
+}
+
+.fc .fc-list-empty {
+  background: transparent;
+  color: var(--muted);
+}
+
 /* Scrollbars that don't shout */
 .thin-scroll {
   scrollbar-width: thin;

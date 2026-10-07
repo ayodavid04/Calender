@@ -16,7 +16,13 @@ function defaultsFor(view: ViewId, today: string): Draft {
   return {};
 }
 
-export function TaskList({ view, onMenu }: { view: ViewId; onMenu: () => void }) {
+const TABS: { value: ViewId; label: string }[] = [
+  { value: "today", label: "Today" },
+  { value: "next7", label: "Next 7 Days" },
+  { value: "closed", label: "Completed" },
+];
+
+export function TaskList({ view, onMenu, onPick }: { view: ViewId; onMenu: () => void; onPick: (v: ViewId) => void }) {
   const state = useAppState();
   const ui = useUI();
   const now = useNow();
@@ -49,6 +55,22 @@ export function TaskList({ view, onMenu }: { view: ViewId; onMenu: () => void })
 
       <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-32 md:px-10 md:pb-10">
         <div className="mx-auto max-w-[760px]">
+          {TABS.some((t) => t.value === view) && (
+            <div className="mb-5 flex gap-5 border-b border-line">
+              {TABS.map((t) => (
+                <button
+                  key={t.value}
+                  onClick={() => onPick(t.value)}
+                  aria-current={view === t.value ? "page" : undefined}
+                  className={`-mb-px border-b-2 pb-2 text-[13.5px] font-medium transition-colors ${
+                    view === t.value ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          )}
           {view !== "closed" && (
             <div className="mb-6">
               <QuickAdd key={view} defaults={defaultsFor(view, today)} />

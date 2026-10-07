@@ -52,7 +52,8 @@ export default function App() {
 function Planner() {
   const state = useAppState();
   const now = useNow();
-  const [place, setPlace] = usePref<Place>("place", "calendar");
+  // Always open on Today's tasks.
+  const [place, setPlaceState] = useState<Place>("today");
   const [lastView, setLastView] = usePref<ViewId>("lastView", "today");
   const [modal, setModal] = useState<Modal>(() => {
     const id = checkinFromUrl(window.location.href);
@@ -130,7 +131,7 @@ function Planner() {
   );
 
   const pick = (p: Place) => {
-    setPlace(p);
+    setPlaceState(p);
     if (p !== "calendar") setLastView(p);
     setDrawer(false);
   };
@@ -162,14 +163,14 @@ function Planner() {
           {onCalendar ? (
             <CalendarView onMenu={() => setDrawer(true)} jump={jump} onShown={setShownDay} />
           ) : (
-            <TaskList view={safePlace as ViewId} onMenu={() => setDrawer(true)} />
+            <TaskList view={safePlace as ViewId} onMenu={() => setDrawer(true)} onPick={pick} />
           )}
         </main>
 
         {/* Phone: tab bar and add button */}
         <nav className="fixed inset-x-0 bottom-0 z-30 flex items-stretch justify-around border-t border-line bg-canvas/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
-          <TabButton active={onCalendar} label="Calendar" icon="calendar" onClick={() => pick("calendar")} />
           <TabButton active={!onCalendar} label="Tasks" icon="tasks" onClick={() => pick(lastView)} />
+          <TabButton active={onCalendar} label="Calendar" icon="calendar" onClick={() => pick("calendar")} />
           <TabButton active={false} label="Settings" icon="settings" onClick={() => ui.openSettings()} />
         </nav>
         <button

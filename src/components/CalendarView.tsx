@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import FullCalendar from "@fullcalendar/react";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import dayGridPlugin from "@fullcalendar/daygrid";
+import listPlugin from "@fullcalendar/list";
 import interactionPlugin, { type DateClickArg, type DropArg, type EventResizeDoneArg } from "@fullcalendar/interaction";
 import enGbLocale from "@fullcalendar/core/locales/en-gb";
 import type { DateSelectArg, DatesSetArg, DayHeaderContentArg, EventClickArg, EventContentArg, EventDropArg, EventInput } from "@fullcalendar/core";
@@ -15,7 +16,7 @@ import { Icon } from "./Icon";
 import { Segmented } from "./Sheet";
 import { INBOX_COLOR, usePref, useUI } from "./ui";
 
-type CalView = "timeGridDay" | "timeGridWeek" | "dayGridMonth";
+type CalView = "timeGridDay" | "timeGridWeek" | "dayGridMonth" | "listWeek";
 
 const TIME_FORMAT = { hour: "numeric", minute: "2-digit", hour12: true, meridiem: "short", omitZeroMinute: true } as const;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -133,7 +134,10 @@ export function CalendarView({
   const onDatesSet = (arg: DatesSetArg) => {
     const type = arg.view.type as CalView;
     const start = arg.view.currentStart;
-    if (type === "timeGridDay") {
+    if (type === "listWeek") {
+      const end = new Date(arg.view.currentEnd.getTime() - 86400000);
+      setTitle({ main: "Agenda", sub: `${start.getDate()} ${MONTHS[start.getMonth()].slice(0, 3)} to ${end.getDate()} ${MONTHS[end.getMonth()].slice(0, 3)}` });
+    } else if (type === "timeGridDay") {
       setTitle({ main: WEEKDAYS[start.getDay()], sub: `${start.getDate()} ${MONTHS[start.getMonth()]}` });
     } else {
       setTitle({ main: MONTHS[start.getMonth()], sub: String(start.getFullYear()) });
@@ -176,6 +180,7 @@ export function CalendarView({
               { value: "timeGridDay", label: "Day" },
               { value: "timeGridWeek", label: "Week" },
               { value: "dayGridMonth", label: "Month" },
+              { value: "listWeek", label: "Agenda" },
             ]}
           />
           <div className="flex-1 md:hidden" />
@@ -201,7 +206,7 @@ export function CalendarView({
       <div className="min-h-0 min-w-0 flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))] pl-1 pr-2 md:pb-2 md:pl-3 md:pr-5">
         <FullCalendar
           ref={calRef}
-          plugins={[timeGridPlugin, dayGridPlugin, interactionPlugin]}
+          plugins={[timeGridPlugin, dayGridPlugin, listPlugin, interactionPlugin]}
           locale={enGbLocale}
           initialView={calView}
           headerToolbar={false}
@@ -216,6 +221,9 @@ export function CalendarView({
           slotLabelFormat={{ hour: "numeric", hour12: true, meridiem: "short" }}
           eventTimeFormat={TIME_FORMAT}
           dayHeaderContent={renderDayHeader}
+          noEventsText="Nothing planned this week"
+          listDayFormat={{ weekday: "long", day: "numeric", month: "long" }}
+          listDaySideFormat={false}
           dayMaxEvents={3}
           editable
           selectable
@@ -240,6 +248,15 @@ export function CalendarView({
 
 function renderDayHeader(arg: DayHeaderContentArg) {
   const weekday = arg.date.toLocaleDateString("en-GB", { weekday: "short" });
+  if (arg.view.type === "listWeek") {
+    const today = ymd(arg.date) === todayYmd();
+    return (
+      <span className="font-display text-[13.5px] font-semibold">
+        {arg.date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}
+        {today && <span className="ml-2 text-[12px] font-medium text-accent">Today</span>}
+      </span>
+    );
+  }
   if (arg.view.type === "dayGridMonth") {
     return <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-muted">{weekday}</span>;
   }
@@ -260,6 +277,14 @@ function renderDayHeader(arg: DayHeaderContentArg) {
 
 function renderEvent(arg: EventContentArg) {
   const fixed = arg.event.extendedProps.kind === "fixed";
+  if (arg.view.type === "listWeek") {
+    return (
+      <span className="text-[13.5px] text-ink">
+        {arg.event.title}
+        {fixed && <Icon name="lock" size={11} className="ml-1.5 inline -translate-y-px text-muted" />}
+      </span>
+    );
+  }
   return (
     <div className="fc-ev">
       <div className="fc-ev-title">

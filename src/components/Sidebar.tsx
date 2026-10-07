@@ -55,8 +55,8 @@ export function Rail({ onCalendar, onPick, lastView }: { onCalendar: boolean; on
       <div className="mb-4">
         <Logo />
       </div>
-      {item(onCalendar, "Calendar", "calendar", () => onPick("calendar"))}
       {item(!onCalendar, "Tasks", "tasks", () => onPick(lastView))}
+      {item(onCalendar, "Calendar", "calendar", () => onPick("calendar"))}
       <div className="flex-1" />
       <button
         onClick={() => ui.openNew()}
