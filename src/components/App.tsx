@@ -4,9 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { saveSettings, useAppState } from "@/lib/store";
 import { cloudEnabled, initSync, useSync } from "@/lib/sync";
 import { registerServiceWorker } from "@/lib/push";
-import { toDate } from "@/lib/dates";
+import { toDate, todayYmd } from "@/lib/dates";
 import type { ViewId } from "@/lib/types";
-import { CalendarView } from "./CalendarView";
+import { CalendarView, type Jump } from "./CalendarView";
 import { CheckIn } from "./CheckIn";
 import { Icon } from "./Icon";
 import { FolderEditor, ListEditor } from "./ListEditor";
@@ -15,7 +15,8 @@ import { SettingsEditor } from "./Settings";
 import { MoveNotice } from "./MoveNotice";
 import { QuickAdd } from "./QuickAdd";
 import { Sheet } from "./Sheet";
-import { Sidebar, type Place } from "./Sidebar";
+import { ListNav, Logo, Rail, type Place } from "./Sidebar";
+import { CalendarPanel } from "./CalendarPanel";
 import { TaskEditor } from "./TaskEditor";
 import { TaskList } from "./TaskList";
 import { UIContext, useNow, usePref, type Draft, type UI } from "./ui";
@@ -58,6 +59,8 @@ function Planner() {
     return id ? { type: "checkin", id } : null;
   });
   const [drawer, setDrawer] = useState(false);
+  const [shownDay, setShownDay] = useState(() => todayYmd());
+  const [jump, setJump] = useState<Jump | null>(null);
   const [asked, setAsked] = useState<string[]>(() => {
     try {
       return JSON.parse(sessionStorage.getItem("planner:asked") ?? "[]");
@@ -139,48 +142,55 @@ function Planner() {
 
   return (
     <UIContext.Provider value={ui}>
-      <div className="flex h-dvh overflow-hidden">
-        <aside className="hidden w-64 shrink-0 border-r border-line bg-surface md:block">
-          <div className="flex items-center justify-between px-5 pb-1 pt-5">
-            <span className="text-lg font-semibold">Planner</span>
-            <button
-              onClick={() => ui.openNew()}
-              className="rounded-lg bg-accent p-1.5 text-white hover:opacity-90"
-              aria-label="New task"
-            >
-              <Icon name="plus" size={16} />
-            </button>
+      <div className="flex h-dvh overflow-hidden bg-canvas">
+        <Rail onCalendar={onCalendar} onPick={pick} lastView={lastView} />
+
+        <aside className="hidden w-[256px] shrink-0 flex-col border-r border-line bg-panel md:flex">
+          <div className="px-5 pb-4 pt-6">
+            <span className="font-display text-[15px] font-semibold">{onCalendar ? "Calendar" : "Tasks"}</span>
           </div>
-          <Sidebar current={safePlace} onPick={pick} />
+          <div className="min-h-0 flex-1">
+            {onCalendar ? (
+              <CalendarPanel selected={shownDay} onPick={(day) => setJump((j) => ({ day, n: (j?.n ?? 0) + 1 }))} />
+            ) : (
+              <ListNav current={safePlace} onPick={pick} />
+            )}
+          </div>
         </aside>
 
         <main className="flex min-w-0 flex-1 flex-col">
           {onCalendar ? (
-            <CalendarView onMenu={() => setDrawer(true)} />
+            <CalendarView onMenu={() => setDrawer(true)} jump={jump} onShown={setShownDay} />
           ) : (
             <TaskList view={safePlace as ViewId} onMenu={() => setDrawer(true)} />
           )}
         </main>
 
-        {/* Phone tab bar */}
-        <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+        {/* Phone: tab bar and add button */}
+        <nav className="fixed inset-x-0 bottom-0 z-30 flex items-stretch justify-around border-t border-line bg-canvas/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
           <TabButton active={onCalendar} label="Calendar" icon="calendar" onClick={() => pick("calendar")} />
-          <button
-            onClick={() => ui.openQuickAdd()}
-            className="-mt-5 flex h-12 w-12 items-center justify-center rounded-full bg-accent text-white shadow-lg"
-            aria-label="Add task"
-          >
-            <Icon name="plus" size={22} />
-          </button>
           <TabButton active={!onCalendar} label="Tasks" icon="tasks" onClick={() => pick(lastView)} />
+          <TabButton active={false} label="Settings" icon="settings" onClick={() => ui.openSettings()} />
         </nav>
+        <button
+          onClick={() => ui.openQuickAdd()}
+          className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-30 flex h-[52px] w-[52px] items-center justify-center rounded-full bg-accent text-accent-ink shadow-[0_6px_20px_rgba(47,91,216,0.35)] transition-transform duration-300 active:scale-95 md:hidden"
+          aria-label="Add task"
+        >
+          <Icon name="plus" size={24} />
+        </button>
 
         {drawer && (
           <div className="fixed inset-0 z-40 md:hidden">
-            <div className="absolute inset-0 bg-black/40" onClick={() => setDrawer(false)} />
-            <div className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-surface pt-[env(safe-area-inset-top)] shadow-xl">
-              <div className="px-5 pb-1 pt-4 text-lg font-semibold">Planner</div>
-              <Sidebar current={safePlace} onPick={pick} />
+            <div className="anim-fade absolute inset-0 bg-[rgba(20,17,12,0.32)]" onClick={() => setDrawer(false)} />
+            <div className="anim-drawer absolute inset-y-0 left-0 flex w-[280px] max-w-[85vw] flex-col bg-panel pt-[env(safe-area-inset-top)] shadow-[var(--shadow-float)]">
+              <div className="flex items-center gap-2.5 px-5 pb-4 pt-5">
+                <Logo size={24} />
+                <span className="font-display text-[15px] font-semibold">Planner</span>
+              </div>
+              <div className="min-h-0 flex-1">
+                <ListNav current={safePlace} onPick={pick} />
+              </div>
             </div>
           </div>
         )}
@@ -204,7 +214,7 @@ function Planner() {
         {modal?.type === "quick" && (
           <Sheet title="Add task" onClose={close}>
             <QuickAdd autoFocus defaults={modal.defaults} onAdded={close} />
-            <p className="mt-3 text-xs leading-relaxed text-muted">
+            <p className="mt-3 text-[12px] leading-relaxed text-muted">
               Try: <span className="text-ink">Dentist fri 2pm @fixed</span>,{" "}
               <span className="text-ink">Cold calls tomorrow 10am 2h ~trav !high</span>,{" "}
               <span className="text-ink">Finish site by Friday #web</span>
@@ -216,10 +226,13 @@ function Planner() {
   );
 }
 
-function TabButton({ active, label, icon, onClick }: { active: boolean; label: string; icon: "calendar" | "tasks"; onClick: () => void }) {
+function TabButton({ active, label, icon, onClick }: { active: boolean; label: string; icon: "calendar" | "tasks" | "settings"; onClick: () => void }) {
   return (
-    <button onClick={onClick} className={`flex w-24 flex-col items-center gap-0.5 py-2 text-[11px] font-medium ${active ? "text-accent" : "text-muted"}`}>
-      <Icon name={icon} size={22} />
+    <button
+      onClick={onClick}
+      className={`flex flex-1 flex-col items-center gap-[3px] pb-1.5 pt-2 text-[10.5px] font-medium transition-colors ${active ? "text-ink" : "text-muted"}`}
+    >
+      <Icon name={icon} size={21} className={active ? "text-accent" : ""} />
       {label}
     </button>
   );

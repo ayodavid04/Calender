@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { signIn, signUp } from "@/lib/sync";
-import { Icon } from "./Icon";
+import { Logo } from "./Sidebar";
 import { Field, inputClass, primaryButton } from "./Sheet";
 
 export function Login() {
@@ -42,13 +42,11 @@ export function Login() {
           submit();
         }}
       >
-        <div className="mb-6 flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent text-white">
-            <Icon name="calendar" size={22} />
-          </span>
+        <div className="mb-8 flex items-center gap-3">
+          <Logo size={40} />
           <div>
-            <h1 className="text-xl font-semibold">Planner</h1>
-            <p className="text-sm text-muted">{mode === "in" ? "Sign in to see your tasks" : "Create your account"}</p>
+            <h1 className="font-display text-[22px] font-semibold leading-tight">Planner</h1>
+            <p className="text-[13px] text-muted">{mode === "in" ? "Sign in to see your tasks" : "Create your account"}</p>
           </div>
         </div>
 
@@ -66,7 +64,7 @@ export function Login() {
         </Field>
 
         {message && (
-          <p className={`mb-4 text-sm ${message.tone === "error" ? "text-danger" : "text-muted"}`}>{message.text}</p>
+          <p className={`mb-4 text-[13px] ${message.tone === "error" ? "text-danger" : "text-muted"}`}>{message.text}</p>
         )}
 
         <button className={`${primaryButton} w-full py-2.5`} disabled={busy}>
@@ -74,7 +72,7 @@ export function Login() {
         </button>
         <button
           type="button"
-          className="mt-3 w-full text-center text-sm text-muted hover:text-ink"
+          className="mt-4 w-full text-center text-[13px] text-muted hover:text-ink"
           onClick={() => {
             setMode(mode === "in" ? "up" : "in");
             setMessage(null);

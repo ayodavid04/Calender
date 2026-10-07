@@ -53,8 +53,8 @@ export function QuickAdd({
   const list = parsed?.listId ? state.lists.find((l) => l.id === parsed.listId) : undefined;
   const chips: { key: string; label: string; color?: string }[] = [];
   if (parsed) {
-    if (parsed.day) chips.push({ key: "day", label: `${fmtDay(parsed.day)}${parsed.time ? ` ${fmtTime(parsed.time)}` : ""}` });
-    else if (parsed.time) chips.push({ key: "day", label: `Today ${fmtTime(parsed.time)}` });
+    if (parsed.day) chips.push({ key: "day", label: `${fmtDay(parsed.day)}${parsed.time ? `, ${fmtTime(parsed.time)}` : ""}` });
+    else if (parsed.time) chips.push({ key: "day", label: `Today, ${fmtTime(parsed.time)}` });
     if (parsed.duration) chips.push({ key: "dur", label: fmtDuration(parsed.duration) });
     if (parsed.deadline) chips.push({ key: "dl", label: `Due ${fmtDay(parsed.deadline)}` });
     if (list) chips.push({ key: "list", label: list.name, color: list.color });
@@ -66,16 +66,16 @@ export function QuickAdd({
   return (
     <div>
       <form
-        className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 focus-within:border-accent"
+        className="flex items-center gap-2.5 rounded-[var(--radius-md)] border border-transparent bg-sunken px-3 py-[7px] transition-colors duration-200 focus-within:border-line focus-within:bg-surface focus-within:shadow-[0_1px_3px_rgba(0,0,0,0.05)]"
         onSubmit={(e) => {
           e.preventDefault();
           submit();
         }}
       >
-        <Icon name="plus" className="shrink-0 text-muted" />
+        <Icon name="plus" size={16} className="shrink-0 text-muted" />
         <input
-          className="min-w-0 flex-1 bg-transparent py-1 outline-none placeholder:text-muted"
-          placeholder="Add a task, e.g. Call Kaycey tomorrow 3pm #calls"
+          className="min-w-0 flex-1 bg-transparent py-1 text-ink outline-none placeholder:text-muted"
+          placeholder="Add a task, e.g. Gym tomorrow 6pm"
           value={text}
           autoFocus={autoFocus}
           enterKeyHint="done"
@@ -84,14 +84,14 @@ export function QuickAdd({
         {parsed?.title && (
           <button
             type="button"
-            className="shrink-0 rounded-md px-2 py-1 text-xs text-muted hover:bg-surface-2"
+            className="shrink-0 rounded-[var(--radius-sm)] px-2 py-1 text-[12px] font-medium text-muted hover:bg-hover hover:text-ink"
             onClick={() => {
               const draft = toDraft();
               setText("");
               ui.openNew(draft ?? undefined);
             }}
           >
-            More
+            Details
           </button>
         )}
       </form>
@@ -100,8 +100,11 @@ export function QuickAdd({
           {chips.map((c) => (
             <span
               key={c.key}
-              className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-medium"
-              style={c.color ? { color: c.color } : undefined}
+              className="rounded-[4px] px-1.5 py-[2px] text-[12px] font-medium"
+              style={{
+                color: c.color ?? "var(--accent)",
+                background: `color-mix(in srgb, ${c.color ?? "var(--accent)"} 11%, transparent)`,
+              }}
             >
               {c.label}
             </span>

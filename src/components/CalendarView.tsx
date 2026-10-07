@@ -4,36 +4,53 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import FullCalendar from "@fullcalendar/react";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import dayGridPlugin from "@fullcalendar/daygrid";
-import interactionPlugin, { Draggable, type DateClickArg, type DropArg, type EventResizeDoneArg } from "@fullcalendar/interaction";
+import interactionPlugin, { type DateClickArg, type DropArg, type EventResizeDoneArg } from "@fullcalendar/interaction";
 import enGbLocale from "@fullcalendar/core/locales/en-gb";
-import type { DateSelectArg, DatesSetArg, EventClickArg, EventContentArg, EventDropArg, EventInput } from "@fullcalendar/core";
+import type { DateSelectArg, DatesSetArg, DayHeaderContentArg, EventClickArg, EventContentArg, EventDropArg, EventInput } from "@fullcalendar/core";
 import { placed, updateTask, useAppState } from "@/lib/store";
-import { fmtDay, fmtDuration, hm, toDate, todayYmd, ymd } from "@/lib/dates";
+import { hm, toDate, todayYmd, ymd } from "@/lib/dates";
 import type { Task } from "@/lib/types";
+import { UnscheduledList } from "./CalendarPanel";
 import { Icon } from "./Icon";
-import { INBOX_COLOR, PRIORITY_COLORS, usePref, useUI } from "./ui";
+import { Segmented } from "./Sheet";
+import { INBOX_COLOR, usePref, useUI } from "./ui";
 
 type CalView = "timeGridDay" | "timeGridWeek" | "dayGridMonth";
-const VIEWS: { id: CalView; label: string }[] = [
-  { id: "timeGridDay", label: "Day" },
-  { id: "timeGridWeek", label: "Week" },
-  { id: "dayGridMonth", label: "Month" },
-];
 
 const TIME_FORMAT = { hour: "numeric", minute: "2-digit", hour12: true, meridiem: "short", omitZeroMinute: true } as const;
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-export function CalendarView({ onMenu }: { onMenu: () => void }) {
+export interface Jump {
+  day: string;
+  n: number;
+}
+
+export function CalendarView({
+  onMenu,
+  jump,
+  onShown,
+}: {
+  onMenu: () => void;
+  jump: Jump | null;
+  onShown: (day: string) => void;
+}) {
   const state = useAppState();
   const ui = useUI();
   const calRef = useRef<FullCalendar>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
   const lastSelect = useRef(0);
   const [calView, setCalView] = usePref<CalView>("calView", "timeGridDay");
-  const [showPanel, setShowPanel] = usePref("showUnscheduled", true);
-  const [title, setTitle] = useState("");
+  const [showStrip, setShowStrip] = useState(false);
+  const [title, setTitle] = useState<{ main: string; sub: string }>({ main: "", sub: "" });
+  const [showingToday, setShowingToday] = useState(true);
   const [scrollTime] = useState(() => `${String(Math.max(0, new Date().getHours() - 1)).padStart(2, "0")}:00:00`);
 
-  const colorOf = (t: Task) => state.lists.find((l) => l.id === t.listId)?.color ?? INBOX_COLOR;
+  const api = () => calRef.current?.getApi();
+
+  // The mini month on the side panel asks to show a day.
+  useEffect(() => {
+    if (jump) api()?.gotoDate(jump.day);
+  }, [jump]);
 
   const events = useMemo<EventInput[]>(() => {
     const out: EventInput[] = [];
@@ -41,13 +58,14 @@ export function CalendarView({ onMenu }: { onMenu: () => void }) {
       if (t.status === "wont") continue;
       const color = state.lists.find((l) => l.id === t.listId)?.color ?? INBOX_COLOR;
       const done = t.status === "done";
-      const classNames = [t.kind === "fixed" ? "ev-fixed" : "ev-flex", done ? "ev-done" : "", t.issue && !done ? "ev-issue" : ""];
+      const fixed = t.kind === "fixed";
+      const classNames = [fixed ? "ev-fixed" : "ev-flex", done ? "ev-done" : "", t.issue && !done ? "ev-issue" : ""];
       const base = {
         id: t.id,
         title: t.title,
-        backgroundColor: t.kind === "fixed" ? color : `color-mix(in srgb, ${color} 18%, var(--surface))`,
+        backgroundColor: fixed ? color : `color-mix(in srgb, ${color} 13%, var(--surface))`,
         borderColor: color,
-        textColor: t.kind === "fixed" ? "#fff" : "var(--text)",
+        textColor: fixed ? "#fff" : "var(--ink)",
         editable: !done,
         classNames,
         extendedProps: { kind: t.kind },
@@ -64,37 +82,7 @@ export function CalendarView({ onMenu }: { onMenu: () => void }) {
     return out;
   }, [state.tasks, state.lists]);
 
-  const unscheduled = useMemo(() => {
-    const today = todayYmd();
-    return state.tasks
-      .filter((t) => t.status === "todo" && !t.time)
-      .sort((a, b) => {
-        const da = a.day ?? a.deadline ?? "9999";
-        const db = b.day ?? b.deadline ?? "9999";
-        const ta = da <= today ? 0 : 1;
-        const tb = db <= today ? 0 : 1;
-        if (ta !== tb) return ta - tb;
-        if (a.priority !== b.priority) return b.priority - a.priority;
-        return da < db ? -1 : da > db ? 1 : 0;
-      });
-  }, [state.tasks]);
-
-  // Lets tasks in the "No time yet" panel be dragged onto the calendar (long-press on touch).
-  useEffect(() => {
-    if (!showPanel || !panelRef.current) return;
-    const draggable = new Draggable(panelRef.current, {
-      itemSelector: "[data-drag-id]",
-      longPressDelay: 250,
-      eventData: (el) => ({
-        title: el.dataset.title,
-        duration: { minutes: Number(el.dataset.duration) },
-        create: false,
-      }),
-    });
-    return () => draggable.destroy();
-  }, [showPanel]);
-
-  const api = () => calRef.current?.getApi();
+  const unscheduledCount = useMemo(() => state.tasks.filter((t) => t.status === "todo" && !t.time).length, [state.tasks]);
 
   const moveTo = (id: string, start: Date, allDay: boolean, end?: Date | null) => {
     if (allDay) {
@@ -143,125 +131,130 @@ export function CalendarView({ onMenu }: { onMenu: () => void }) {
   const onEventClick = (arg: EventClickArg) => ui.openEdit(arg.event.id);
 
   const onDatesSet = (arg: DatesSetArg) => {
-    setTitle(arg.view.title);
-    if (arg.view.type !== calView) setCalView(arg.view.type as CalView);
+    const type = arg.view.type as CalView;
+    const start = arg.view.currentStart;
+    if (type === "timeGridDay") {
+      setTitle({ main: WEEKDAYS[start.getDay()], sub: `${start.getDate()} ${MONTHS[start.getMonth()]}` });
+    } else {
+      setTitle({ main: MONTHS[start.getMonth()], sub: String(start.getFullYear()) });
+    }
+    const now = Date.now();
+    setShowingToday(start.getTime() <= now && now < arg.view.currentEnd.getTime());
+    onShown(ymd(start));
+    if (type !== calView) setCalView(type);
   };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex flex-wrap items-center gap-x-2 gap-y-2 px-3 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))] md:px-5 md:pt-4">
-        <button onClick={onMenu} className="rounded-lg p-1.5 text-muted hover:bg-surface-2 md:hidden" aria-label="Lists">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-3 px-4 pb-3 pt-[max(0.9rem,env(safe-area-inset-top))] md:px-6 md:pb-4 md:pt-5">
+        <button onClick={onMenu} className="-ml-1.5 rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink md:hidden" aria-label="Lists">
           <Icon name="menu" />
         </button>
-        <h1 className="min-w-0 flex-1 truncate text-xl font-semibold">{title}</h1>
+        <h1 className="font-display min-w-0 flex-1 truncate text-[22px] font-semibold leading-none md:text-[26px]">
+          {title.main} <span className="font-normal text-muted">{title.sub}</span>
+        </h1>
+
         <div className="order-last flex w-full items-center gap-2 md:order-none md:w-auto">
-          <div className="flex items-center rounded-lg border border-line bg-surface">
-            <button onClick={() => api()?.prev()} className="p-1.5 text-muted hover:text-ink" aria-label="Previous">
-              <Icon name="left" />
+          <div className="flex items-center">
+            <button onClick={() => api()?.prev()} className="rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink" aria-label="Previous">
+              <Icon name="left" size={17} />
             </button>
-            <button onClick={() => api()?.today()} className="px-2 text-sm font-medium">Today</button>
-            <button onClick={() => api()?.next()} className="p-1.5 text-muted hover:text-ink" aria-label="Next">
-              <Icon name="right" />
+            <button
+              onClick={() => api()?.today()}
+              className={`rounded-[var(--radius-sm)] px-2.5 py-1 text-[13px] font-medium transition-colors ${showingToday ? "text-muted" : "text-accent hover:bg-accent-soft"}`}
+            >
+              Today
+            </button>
+            <button onClick={() => api()?.next()} className="rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink" aria-label="Next">
+              <Icon name="right" size={17} />
             </button>
           </div>
-          <div className="flex rounded-lg bg-surface-2 p-0.5 text-sm">
-            {VIEWS.map((v) => (
-              <button
-                key={v.id}
-                onClick={() => api()?.changeView(v.id)}
-                className={`rounded-md px-2.5 py-1 font-medium ${calView === v.id ? "bg-surface shadow-sm" : "text-muted"}`}
-              >
-                {v.label}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            value={calView}
+            onChange={(v) => api()?.changeView(v)}
+            options={[
+              { value: "timeGridDay", label: "Day" },
+              { value: "timeGridWeek", label: "Week" },
+              { value: "dayGridMonth", label: "Month" },
+            ]}
+          />
           <div className="flex-1 md:hidden" />
           <button
-            onClick={() => setShowPanel(!showPanel)}
-            className={`flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm ${showPanel ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2"}`}
-            title="Tasks with no time yet"
+            onClick={() => setShowStrip(!showStrip)}
+            className={`flex items-center gap-1.5 rounded-[var(--radius-md)] px-2.5 py-1.5 text-[13px] font-medium md:hidden ${
+              showStrip ? "bg-accent-soft text-accent" : "text-muted hover:bg-hover"
+            }`}
+            aria-pressed={showStrip}
           >
-            <Icon name="tray" size={16} />
-            <span>{unscheduled.length}</span>
+            <Icon name="tray" size={15} />
+            {unscheduledCount}
           </button>
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <div className="min-h-0 min-w-0 flex-1 px-1 pb-20 md:px-3 md:pb-3">
-          <FullCalendar
-            ref={calRef}
-            plugins={[timeGridPlugin, dayGridPlugin, interactionPlugin]}
-            locale={enGbLocale}
-            initialView={calView}
-            headerToolbar={false}
-            height="100%"
-            firstDay={1}
-            nowIndicator
-            allDayText="All day"
-            slotDuration="00:30:00"
-            snapDuration="00:15:00"
-            scrollTime={scrollTime}
-            scrollTimeReset={false}
-            slotLabelFormat={{ hour: "numeric", hour12: true, meridiem: "short" }}
-            eventTimeFormat={TIME_FORMAT}
-            dayHeaderFormat={calView === "timeGridWeek" ? { weekday: "short", day: "numeric" } : { weekday: "short" }}
-            views={{
-              timeGridDay: { titleFormat: { weekday: "long", day: "numeric", month: "long" } },
-              timeGridWeek: { titleFormat: { day: "numeric", month: "short" } },
-              dayGridMonth: { titleFormat: { month: "long", year: "numeric" } },
-            }}
-            dayMaxEvents={3}
-            editable
-            selectable
-            selectMirror
-            droppable
-            eventLongPressDelay={300}
-            selectLongPressDelay={400}
-            events={events}
-            eventDrop={onDrop}
-            eventResize={onResize}
-            drop={onExternalDrop}
-            select={onSelect}
-            dateClick={onDateClick}
-            eventClick={onEventClick}
-            datesSet={onDatesSet}
-            eventContent={renderEvent}
-          />
+      {showStrip && (
+        <div className="md:hidden">
+          <UnscheduledList layout="strip" />
         </div>
+      )}
 
-        {showPanel && (
-          <aside className="order-first border-b border-line md:order-none md:w-64 md:border-b-0 md:border-l">
-            <div className="hidden px-4 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-muted md:block">
-              No time yet <span className="font-normal normal-case tracking-normal">· drag onto the calendar</span>
-            </div>
-            <div ref={panelRef} className="flex gap-2 overflow-x-auto px-3 py-2 md:max-h-full md:flex-col md:overflow-y-auto md:overflow-x-visible">
-              {unscheduled.length === 0 && <p className="px-1 py-1 text-xs text-muted">Everything has a time.</p>}
-              {unscheduled.map((t) => (
-                <div
-                  key={t.id}
-                  data-drag-id={t.id}
-                  data-title={t.title}
-                  data-duration={t.duration}
-                  onClick={() => ui.openEdit(t.id)}
-                  className="w-44 shrink-0 cursor-grab select-none rounded-lg border border-line bg-surface px-2.5 py-1.5 md:w-auto"
-                  style={{ borderLeft: `3px solid ${colorOf(t)}` }}
-                >
-                  <div className="truncate text-sm" style={t.priority ? { color: PRIORITY_COLORS[t.priority] } : undefined}>
-                    {t.title}
-                  </div>
-                  <div className="text-xs text-muted">
-                    {[t.day ? fmtDay(t.day) : t.deadline ? `Due ${fmtDay(t.deadline)}` : null, fmtDuration(t.duration)]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </aside>
-        )}
+      <div className="min-h-0 min-w-0 flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))] pl-1 pr-2 md:pb-2 md:pl-3 md:pr-5">
+        <FullCalendar
+          ref={calRef}
+          plugins={[timeGridPlugin, dayGridPlugin, interactionPlugin]}
+          locale={enGbLocale}
+          initialView={calView}
+          headerToolbar={false}
+          height="100%"
+          firstDay={1}
+          nowIndicator
+          allDayText=""
+          slotDuration="00:30:00"
+          snapDuration="00:15:00"
+          scrollTime={scrollTime}
+          scrollTimeReset={false}
+          slotLabelFormat={{ hour: "numeric", hour12: true, meridiem: "short" }}
+          eventTimeFormat={TIME_FORMAT}
+          dayHeaderContent={renderDayHeader}
+          dayMaxEvents={3}
+          editable
+          selectable
+          selectMirror
+          droppable
+          eventLongPressDelay={300}
+          selectLongPressDelay={400}
+          events={events}
+          eventDrop={onDrop}
+          eventResize={onResize}
+          drop={onExternalDrop}
+          select={onSelect}
+          dateClick={onDateClick}
+          eventClick={onEventClick}
+          datesSet={onDatesSet}
+          eventContent={renderEvent}
+        />
       </div>
     </div>
+  );
+}
+
+function renderDayHeader(arg: DayHeaderContentArg) {
+  const weekday = arg.date.toLocaleDateString("en-GB", { weekday: "short" });
+  if (arg.view.type === "dayGridMonth") {
+    return <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-muted">{weekday}</span>;
+  }
+  const today = ymd(arg.date) === todayYmd();
+  return (
+    <span className="flex flex-col items-center gap-1">
+      <span className={`text-[11px] font-medium uppercase tracking-[0.06em] ${today ? "text-accent" : "text-muted"}`}>{weekday}</span>
+      <span
+        className={`font-display flex h-8 w-8 items-center justify-center rounded-full text-[17px] font-semibold tabular-nums ${
+          today ? "bg-accent text-accent-ink" : "text-ink"
+        }`}
+      >
+        {arg.date.getDate()}
+      </span>
+    </span>
   );
 }
 
@@ -270,7 +263,7 @@ function renderEvent(arg: EventContentArg) {
   return (
     <div className="fc-ev">
       <div className="fc-ev-title">
-        {fixed && <Icon name="lock" size={10} className="mr-1 inline -translate-y-px" />}
+        {fixed && <Icon name="lock" size={10} className="mr-1 inline -translate-y-px opacity-80" />}
         {arg.event.title}
       </div>
       {arg.timeText && !arg.event.allDay && <div className="fc-ev-time">{arg.timeText}</div>}

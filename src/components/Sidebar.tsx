@@ -4,21 +4,75 @@ import { useMemo } from "react";
 import { saveFolder, useAppState } from "@/lib/store";
 import { todayYmd } from "@/lib/dates";
 import { countFor } from "@/lib/views";
+import { cloudEnabled, useSync } from "@/lib/sync";
 import type { List, ViewId } from "@/lib/types";
 import { Icon } from "./Icon";
 import { useUI } from "./ui";
 
 export type Place = "calendar" | ViewId;
 
-const SMART: { view: ViewId; label: string; icon: Parameters<typeof Icon>[0]["name"] }[] = [
+type IconName = Parameters<typeof Icon>[0]["name"];
+
+const SMART: { view: ViewId; label: string; icon: IconName }[] = [
   { view: "today", label: "Today", icon: "sun" },
   { view: "tomorrow", label: "Tomorrow", icon: "sunrise" },
   { view: "next7", label: "Next 7 Days", icon: "week" },
-  { view: "overdue", label: "Overdue", icon: "alert" },
   { view: "inbox", label: "Inbox", icon: "inbox" },
+  { view: "overdue", label: "Overdue", icon: "alert" },
 ];
 
-export function Sidebar({ current, onPick }: { current: Place; onPick: (p: Place) => void }) {
+export function Logo({ size = 28 }: { size?: number }) {
+  return (
+    <span
+      className="flex shrink-0 items-center justify-center rounded-[7px] bg-accent text-accent-ink"
+      style={{ width: size, height: size }}
+      aria-hidden
+    >
+      <Icon name="calendar" size={Math.round(size * 0.58)} />
+    </span>
+  );
+}
+
+/** The slim strip on the far left: switch between Calendar and Tasks. */
+export function Rail({ onCalendar, onPick, lastView }: { onCalendar: boolean; onPick: (p: Place) => void; lastView: ViewId }) {
+  const ui = useUI();
+  const item = (active: boolean, label: string, icon: IconName, onClick: () => void) => (
+    <button
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      aria-current={active ? "page" : undefined}
+      className={`relative flex h-10 w-10 items-center justify-center rounded-[var(--radius-md)] transition-colors duration-200 ${
+        active ? "bg-surface text-ink shadow-[0_1px_2px_rgba(0,0,0,0.07)]" : "text-muted hover:bg-hover hover:text-ink"
+      }`}
+    >
+      <Icon name={icon} size={19} />
+    </button>
+  );
+
+  return (
+    <nav className="hidden w-[60px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-rail py-4 md:flex">
+      <div className="mb-4">
+        <Logo />
+      </div>
+      {item(onCalendar, "Calendar", "calendar", () => onPick("calendar"))}
+      {item(!onCalendar, "Tasks", "tasks", () => onPick(lastView))}
+      <div className="flex-1" />
+      <button
+        onClick={() => ui.openNew()}
+        title="New task"
+        aria-label="New task"
+        className="mb-1 flex h-10 w-10 items-center justify-center rounded-full bg-accent text-accent-ink transition-transform duration-300 hover:scale-105"
+      >
+        <Icon name="plus" size={18} />
+      </button>
+      {item(false, "Settings", "settings", () => ui.openSettings())}
+    </nav>
+  );
+}
+
+/** Smart lists, folders and lists. Desktop panel and the phone drawer. */
+export function ListNav({ current, onPick }: { current: Place; onPick: (p: Place) => void }) {
   const state = useAppState();
   const ui = useUI();
   const today = todayYmd();
@@ -31,72 +85,86 @@ export function Sidebar({ current, onPick }: { current: Place; onPick: (p: Place
     <button
       key={place}
       onClick={() => onPick(place)}
-      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm ${
-        current === place ? "bg-accent-soft font-medium text-accent" : "hover:bg-surface-2"
+      className={`group flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-[7px] text-left text-[13.5px] transition-colors duration-150 ${
+        current === place ? "bg-hover font-medium text-ink" : "text-ink-2 hover:bg-hover hover:text-ink"
       }`}
     >
-      <span className="flex w-5 justify-center">{lead}</span>
+      <span className={`flex w-[18px] justify-center ${current === place ? "text-accent" : "text-muted"}`}>{lead}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {!!count && <span className={`text-xs ${tone === "danger" ? "text-danger" : "text-muted"}`}>{count}</span>}
+      {!!count && <span className={`text-[12px] tabular-nums ${tone === "danger" ? "text-danger" : "text-muted"}`}>{count}</span>}
     </button>
   );
 
-  const listRow = (l: List) =>
-    row(`list:${l.id}`, l.name, <span className="h-2.5 w-2.5 rounded-full" style={{ background: l.color }} />, counts[`list:${l.id}`]);
-
+  const dot = (l: List) => <span className="h-[9px] w-[9px] rounded-full" style={{ background: l.color }} />;
+  const listRow = (l: List) => row(`list:${l.id}`, l.name, dot(l), counts[`list:${l.id}`]);
   const loose = state.lists.filter((l) => !l.folderId).sort((a, b) => a.order - b.order);
 
   return (
-    <nav className="flex h-full flex-col gap-0.5 overflow-y-auto p-3">
-      {row("calendar", "Calendar", <Icon name="calendar" />)}
-      <div className="my-2 border-t border-line" />
-      {SMART.map((s) => row(s.view, s.label, <Icon name={s.icon} />, counts[s.view], s.view === "overdue" ? "danger" : undefined))}
+    <nav className="thin-scroll flex h-full flex-col overflow-y-auto px-3 pb-3">
+      <div className="space-y-px">
+        {SMART.map((s) => row(s.view, s.label, <Icon name={s.icon} size={16} />, counts[s.view], s.view === "overdue" ? "danger" : undefined))}
+      </div>
 
-      <div className="mb-1 mt-4 flex items-center justify-between px-2.5">
-        <span className="text-xs font-semibold uppercase tracking-wide text-muted">Lists</span>
-        <span className="flex gap-0.5">
-          <button onClick={() => ui.openFolder()} className="rounded p-1 text-muted hover:bg-surface-2" aria-label="New folder" title="New folder">
-            <Icon name="folder" size={15} />
+      <div className="mb-1 mt-6 flex items-center justify-between pl-2.5 pr-1">
+        <span className="text-[12px] font-medium text-muted">Lists</span>
+        <span className="flex">
+          <button onClick={() => ui.openFolder()} className="rounded-[var(--radius-sm)] p-1 text-muted hover:bg-hover hover:text-ink" aria-label="New folder" title="New folder">
+            <Icon name="folder" size={14} />
           </button>
-          <button onClick={() => ui.openList()} className="rounded p-1 text-muted hover:bg-surface-2" aria-label="New list" title="New list">
-            <Icon name="plus" size={15} />
+          <button onClick={() => ui.openList()} className="rounded-[var(--radius-sm)] p-1 text-muted hover:bg-hover hover:text-ink" aria-label="New list" title="New list">
+            <Icon name="plus" size={14} />
           </button>
         </span>
       </div>
 
-      {[...state.folders].sort((a, b) => a.order - b.order).map((f) => {
-        const lists = state.lists.filter((l) => l.folderId === f.id).sort((a, b) => a.order - b.order);
-        return (
-          <div key={f.id}>
-            <div className="group flex items-center rounded-lg hover:bg-surface-2">
-              <button
-                onClick={() => saveFolder({ id: f.id, name: f.name, collapsed: !f.collapsed })}
-                className="flex flex-1 items-center gap-2.5 px-2.5 py-2 text-left text-sm"
-              >
-                <span className="flex w-5 justify-center text-muted">
-                  <Icon name={f.collapsed ? "right" : "down"} size={15} />
-                </span>
-                <span className="flex-1 truncate font-medium">{f.name}</span>
-              </button>
-              <button onClick={() => ui.openFolder(f.id)} className="mr-1 rounded p-1 text-muted md:opacity-0 md:group-hover:opacity-100" aria-label={`Edit ${f.name}`}>
-                <Icon name="edit" size={14} />
-              </button>
+      <div className="space-y-px">
+        {[...state.folders].sort((a, b) => a.order - b.order).map((f) => {
+          const lists = state.lists.filter((l) => l.folderId === f.id).sort((a, b) => a.order - b.order);
+          return (
+            <div key={f.id}>
+              <div className="group flex items-center rounded-[var(--radius-sm)] hover:bg-hover">
+                <button
+                  onClick={() => saveFolder({ id: f.id, name: f.name, collapsed: !f.collapsed })}
+                  className="flex flex-1 items-center gap-2.5 px-2.5 py-[7px] text-left text-[13.5px] text-ink-2"
+                  aria-expanded={!f.collapsed}
+                >
+                  <span className="flex w-[18px] justify-center text-muted">
+                    <Icon name={f.collapsed ? "right" : "down"} size={14} />
+                  </span>
+                  <span className="flex-1 truncate">{f.name}</span>
+                </button>
+                <button
+                  onClick={() => ui.openFolder(f.id)}
+                  className="mr-1 rounded-[var(--radius-sm)] p-1 text-muted hover:text-ink md:opacity-0 md:group-hover:opacity-100"
+                  aria-label={`Edit ${f.name}`}
+                >
+                  <Icon name="edit" size={13} />
+                </button>
+              </div>
+              {!f.collapsed && <div className="ml-[17px] space-y-px border-l border-line pl-1.5">{lists.map(listRow)}</div>}
             </div>
-            {!f.collapsed && <div className="pl-4">{lists.map(listRow)}</div>}
-          </div>
-        );
-      })}
-      {loose.map(listRow)}
+          );
+        })}
+        {loose.map(listRow)}
+      </div>
 
-      <div className="my-2 border-t border-line" />
-      {row("closed", "Completed", <Icon name="done" />)}
-      <button
-        onClick={() => ui.openSettings()}
-        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-surface-2"
-      >
-        <span className="flex w-5 justify-center"><Icon name="settings" /></span>
-        <span className="flex-1">Settings</span>
-      </button>
+      <div className="flex-1" />
+      <div className="mt-6 space-y-px">{row("closed", "Completed", <Icon name="done" size={16} />)}</div>
+      <SyncLine />
     </nav>
+  );
+}
+
+function SyncLine() {
+  const sync = useSync();
+  const text = !cloudEnabled
+    ? "Saved on this device"
+    : { syncing: "Syncing", synced: "Synced", offline: "Offline, will sync later" }[sync.status as string];
+  if (!text) return null;
+  return (
+    <div className="mt-2 flex items-center gap-2 px-2.5 text-[11.5px] text-muted">
+      <span className={`h-1.5 w-1.5 rounded-full ${sync.status === "offline" ? "bg-warn" : cloudEnabled ? "bg-[#3f9b6e]" : "bg-line-strong"}`} />
+      {text}
+    </div>
   );
 }

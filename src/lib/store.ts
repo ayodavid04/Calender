@@ -18,9 +18,9 @@ function seed(): AppState {
   return {
     folders: [business],
     lists: [
-      { id: uid(), name: "Travinyx", color: "#4f46e5", folderId: business.id, order: 0 },
-      { id: uid(), name: "Personal", color: "#2f9e44", folderId: null, order: 1 },
-      { id: uid(), name: "Trading", color: "#e8590c", folderId: null, order: 2 },
+      { id: uid(), name: "Travinyx", color: "#2f5bd8", folderId: business.id, order: 0 },
+      { id: uid(), name: "Personal", color: "#4f9a55", folderId: null, order: 1 },
+      { id: uid(), name: "Trading", color: "#c4622d", folderId: null, order: 2 },
     ],
     tasks: [],
     settings: DEFAULT_SETTINGS,

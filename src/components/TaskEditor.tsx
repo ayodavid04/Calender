@@ -4,7 +4,7 @@ import { useState } from "react";
 import { addTask, deleteTask, moveLater, newTask, placed, setStatus, updateTask, useAppState } from "@/lib/store";
 import { fmtDuration, toDate, todayYmd } from "@/lib/dates";
 import type { Kind, Priority, Task } from "@/lib/types";
-import { Field, Sheet, ghostButton, inputClass, primaryButton } from "./Sheet";
+import { Field, Segmented, Sheet, ghostButton, inputClass, outlineButton, primaryButton } from "./Sheet";
 import { Icon } from "./Icon";
 import { ReminderChips } from "./Settings";
 import { PRIORITY_COLORS, PRIORITY_NAMES, useNow, type Draft } from "./ui";
@@ -50,7 +50,7 @@ export function TaskEditor({ taskId, draft, onClose }: { taskId?: string; draft?
   const footer = existing ? (
     <>
       <button
-        className={`${ghostButton} text-danger`}
+        className={`${ghostButton} px-2.5 hover:text-danger`}
         onClick={() => {
           if (confirm(`Delete "${existing.title}"?`)) {
             deleteTask(existing.id);
@@ -58,12 +58,13 @@ export function TaskEditor({ taskId, draft, onClose }: { taskId?: string; draft?
           }
         }}
         aria-label="Delete task"
+        title="Delete"
       >
-        <Icon name="trash" />
+        <Icon name="trash" size={16} />
       </button>
       {existing.status === "todo" ? (
         <button className={ghostButton} onClick={() => { setStatus(existing.id, "wont"); onClose(); }}>
-          Won&apos;t Do
+          Won&apos;t do
         </button>
       ) : (
         <button className={ghostButton} onClick={() => { setStatus(existing.id, "todo"); onClose(); }}>
@@ -72,8 +73,11 @@ export function TaskEditor({ taskId, draft, onClose }: { taskId?: string; draft?
       )}
       <div className="flex-1" />
       {existing.status === "todo" && (
-        <button className={ghostButton} onClick={() => { updateTask(existing.id, { ...form, title: form.title.trim() || existing.title }); setStatus(existing.id, "done"); onClose(); }}>
-          <span className="flex items-center gap-1.5"><Icon name="check" size={16} /> Done</span>
+        <button
+          className={outlineButton}
+          onClick={() => { updateTask(existing.id, { ...form, title: form.title.trim() || existing.title }); setStatus(existing.id, "done"); onClose(); }}
+        >
+          <Icon name="check" size={15} /> Done
         </button>
       )}
       <button className={primaryButton} onClick={save}>Save</button>
@@ -87,57 +91,65 @@ export function TaskEditor({ taskId, draft, onClose }: { taskId?: string; draft?
   );
 
   return (
-    <Sheet title={existing ? "Edit task" : "New task"} onClose={onClose} footer={footer}>
+    <Sheet title={existing ? "Task" : "New task"} onClose={onClose} footer={footer}>
       <form onSubmit={(e) => { e.preventDefault(); save(); }}>
         {existing?.issue && existing.status === "todo" && (
-          <div className="mb-4 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm">
+          <div className="mb-4 rounded-[var(--radius-md)] bg-danger/10 px-3 py-2.5 text-[13px]">
             <div className="font-medium text-danger">Doesn&apos;t fit</div>
-            <div className="text-muted">{existing.issue}. Pick a new time, shorten it, or change the deadline.</div>
+            <div className="text-ink-2">{existing.issue}. Pick a new time, shorten it, or change the deadline.</div>
           </div>
         )}
-        {timedFlexible && (
-          <button
-            type="button"
-            onClick={() => { moveLater(existing!.id); onClose(); }}
-            className={`mb-4 flex w-full items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium ${
-              missed ? "border-danger/40 bg-danger/10 text-danger" : "border-line text-ink hover:bg-surface-2"
-            }`}
-          >
-            <Icon name="clock" size={16} />
-            {missed ? "Didn't do it, move it" : "Find another time"}
-          </button>
-        )}
+
         <input
-          className={`${inputClass} mb-4 text-lg font-medium`}
+          className="font-display mb-1 w-full bg-transparent text-[20px] font-semibold text-ink outline-none placeholder:text-muted"
           placeholder="What needs doing?"
           value={form.title}
           autoFocus={!existing}
           onChange={(e) => set({ title: e.target.value })}
         />
+        <textarea
+          className="mb-5 min-h-[40px] w-full resize-none bg-transparent text-[14px] text-ink-2 outline-none placeholder:text-muted"
+          placeholder="Notes"
+          rows={form.notes ? 3 : 1}
+          value={form.notes}
+          onChange={(e) => set({ notes: e.target.value })}
+        />
 
-        <div className="mb-4 grid grid-cols-2 gap-1 rounded-lg bg-surface-2 p-1 text-sm">
-          {(["flexible", "fixed"] as Kind[]).map((k) => (
-            <button
-              type="button"
-              key={k}
-              onClick={() => set({ kind: k })}
-              className={`rounded-md py-1.5 font-medium ${form.kind === k ? "bg-surface shadow-sm" : "text-muted"}`}
-            >
-              {k === "fixed" ? "Fixed (never moved)" : "Flexible (can move)"}
-            </button>
-          ))}
-        </div>
+        {timedFlexible && (
+          <button
+            type="button"
+            onClick={() => { moveLater(existing!.id); onClose(); }}
+            className={`mb-5 flex w-full items-center justify-center gap-2 rounded-[var(--radius-md)] px-3 py-2 text-[13px] font-medium transition-colors ${
+              missed ? "bg-danger/10 text-danger hover:bg-danger/15" : "bg-sunken text-ink-2 hover:text-ink"
+            }`}
+          >
+            <Icon name="clock" size={15} />
+            {missed ? "Didn't do it, move it" : "Find another time"}
+          </button>
+        )}
 
-        <div className="grid grid-cols-2 gap-3">
+        <Field label="Can the app move it?">
+          <Segmented
+            className="w-full"
+            value={form.kind}
+            onChange={(kind: Kind) => set({ kind })}
+            options={[
+              { value: "flexible", label: "Flexible, can move" },
+              { value: "fixed", label: <><Icon name="lock" size={12} /> Fixed</> },
+            ]}
+          />
+        </Field>
+
+        <div className="grid grid-cols-2 gap-x-3">
           <Field label="Date">
             <input type="date" className={inputClass} value={form.day ?? ""} onChange={(e) => set({ day: e.target.value || null })} />
           </Field>
           <Field label="Time">
-            <div className="flex gap-1">
+            <div className="relative">
               <input type="time" step={900} className={inputClass} value={form.time ?? ""} onChange={(e) => set({ time: e.target.value || null })} />
               {form.time && (
-                <button type="button" className="px-1 text-muted" onClick={() => set({ time: null })} aria-label="Clear time">
-                  <Icon name="x" size={16} />
+                <button type="button" className="absolute right-8 top-1/2 -translate-y-1/2 p-1 text-muted hover:text-ink" onClick={() => set({ time: null })} aria-label="Clear time">
+                  <Icon name="x" size={14} />
                 </button>
               )}
             </div>
@@ -155,55 +167,53 @@ export function TaskEditor({ taskId, draft, onClose }: { taskId?: string; draft?
         </div>
 
         {form.time && (
-          <Field label="Reminders">
+          <Field label="Remind me">
             <ReminderChips value={form.reminders ?? state.settings.reminders} onChange={(reminders) => set({ reminders })} />
             {form.reminders && (
-              <button type="button" className="mt-1.5 text-xs text-muted underline" onClick={() => set({ reminders: null })}>
+              <button type="button" className="mt-2 text-[12px] text-muted underline decoration-line-strong underline-offset-2 hover:text-ink" onClick={() => set({ reminders: null })}>
                 Use my usual reminders
               </button>
             )}
           </Field>
         )}
 
-        <Field label="List">
-          <select className={inputClass} value={form.listId ?? ""} onChange={(e) => set({ listId: e.target.value || null })}>
-            <option value="">Inbox</option>
-            {state.folders.map((f) => {
-              const lists = state.lists.filter((l) => l.folderId === f.id);
-              return lists.length ? (
-                <optgroup key={f.id} label={f.name}>
-                  {lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-                </optgroup>
-              ) : null;
-            })}
-            {state.lists.filter((l) => !l.folderId).map((l) => (
-              <option key={l.id} value={l.id}>{l.name}</option>
-            ))}
-          </select>
-        </Field>
+        <div className="grid grid-cols-2 gap-x-3">
+          <Field label="List">
+            <select className={inputClass} value={form.listId ?? ""} onChange={(e) => set({ listId: e.target.value || null })}>
+              <option value="">Inbox</option>
+              {state.folders.map((f) => {
+                const lists = state.lists.filter((l) => l.folderId === f.id);
+                return lists.length ? (
+                  <optgroup key={f.id} label={f.name}>
+                    {lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                  </optgroup>
+                ) : null;
+              })}
+              {state.lists.filter((l) => !l.folderId).map((l) => (
+                <option key={l.id} value={l.id}>{l.name}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Tags">
+            <input className={inputClass} placeholder="calls, outreach" value={tagText} onChange={(e) => setTagText(e.target.value)} />
+          </Field>
+        </div>
 
         <Field label="Priority">
-          <div className="grid grid-cols-4 gap-1 rounded-lg bg-surface-2 p-1 text-sm">
-            {PRIORITY_NAMES.map((name, p) => (
-              <button
-                type="button"
-                key={name}
-                onClick={() => set({ priority: p as Priority })}
-                className={`flex items-center justify-center gap-1 rounded-md py-1.5 font-medium ${form.priority === p ? "bg-surface shadow-sm" : "text-muted"}`}
-              >
-                {p > 0 && <Icon name="flag" size={14} className="shrink-0" />}
-                <span style={form.priority === p && p > 0 ? { color: PRIORITY_COLORS[p] } : undefined}>{name}</span>
-              </button>
-            ))}
-          </div>
-        </Field>
-
-        <Field label="Tags">
-          <input className={inputClass} placeholder="calls, outreach" value={tagText} onChange={(e) => setTagText(e.target.value)} />
-        </Field>
-
-        <Field label="Notes">
-          <textarea className={`${inputClass} min-h-24`} value={form.notes} onChange={(e) => set({ notes: e.target.value })} />
+          <Segmented
+            className="w-full"
+            value={form.priority}
+            onChange={(priority: Priority) => set({ priority })}
+            options={PRIORITY_NAMES.map((name, p) => ({
+              value: p as Priority,
+              label: (
+                <>
+                  {p > 0 && <Icon name="flag" size={12} className="shrink-0" />}
+                  <span style={form.priority === p && p > 0 ? { color: PRIORITY_COLORS[p] } : undefined}>{name}</span>
+                </>
+              ),
+            }))}
+          />
         </Field>
         <button type="submit" hidden />
       </form>

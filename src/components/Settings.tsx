@@ -5,9 +5,7 @@ import { saveSettings, useAppState } from "@/lib/store";
 import { cloudEnabled, signOut, useSync } from "@/lib/sync";
 import { enablePush, hasSubscription, isIOS, isStandalone, pushSupported, sendTestPush } from "@/lib/push";
 import type { Settings } from "@/lib/types";
-import { Field, Sheet, ghostButton, inputClass, primaryButton } from "./Sheet";
-
-const smallSelect = "rounded-lg border border-line bg-surface px-2 py-1 text-ink outline-none focus:border-accent";
+import { Field, Sheet, ghostButton, inputClass, outlineButton, primaryButton, smallSelect } from "./Sheet";
 
 export const REMINDER_CHOICES = [
   { m: 60, label: "1 hour" },
@@ -28,7 +26,7 @@ export function ReminderChips({ value, onChange }: { value: number[]; onChange: 
             key={m}
             aria-pressed={on}
             onClick={() => onChange(on ? value.filter((x) => x !== m) : [...value, m].sort((a, b) => b - a))}
-            className={`rounded-full px-3 py-1.5 text-sm font-medium ${on ? "bg-accent text-white" : "bg-surface-2 text-muted"}`}
+            className={`rounded-full px-3 py-[5px] text-[13px] font-medium transition-colors ${on ? "bg-accent text-accent-ink" : "bg-sunken text-muted hover:text-ink"}`}
           >
             {label}
           </button>
@@ -63,26 +61,26 @@ export function SettingsEditor({ onClose }: { onClose: () => void }) {
       <Field label="Normal working hours">
         <div className="flex items-center gap-2">
           <input type="time" step={900} className={inputClass} value={form.dayStart} onChange={(e) => e.target.value && set({ dayStart: e.target.value })} />
-          <span className="text-sm text-muted">to</span>
+          <span className="text-[13px] text-muted">to</span>
           <input type="time" step={900} className={inputClass} value={form.dayEnd} onChange={(e) => e.target.value && set({ dayEnd: e.target.value })} />
         </div>
-        <p className="mt-2 text-xs leading-relaxed text-muted">
+        <p className="mt-2 text-[12px] leading-relaxed text-muted">
           When something clashes or you miss a task, the app only moves it into these hours. A list can have its own hours instead.
         </p>
       </Field>
 
       <Field label="Remind me before timed tasks">
         <ReminderChips value={form.reminders} onChange={(reminders) => set({ reminders })} />
-        <p className="mt-2 text-xs text-muted">You can change these for a single task in the task itself.</p>
+        <p className="mt-2 text-[12px] text-muted">You can change these for a single task in the task itself.</p>
       </Field>
 
       <Field label="Did you do it?">
-        <label className="mb-2 flex items-center gap-2 text-sm">
+        <label className="mb-2.5 flex items-center gap-2 text-[13.5px]">
           <input type="checkbox" className="h-4 w-4 accent-[var(--accent)]" checked={form.askAfter} onChange={(e) => set({ askAfter: e.target.checked })} />
           Ask when a flexible task&apos;s time ends
         </label>
         {form.askAfter && (
-          <div className="flex flex-wrap items-center gap-2 text-sm">
+          <div className="flex flex-wrap items-center gap-2 text-[13.5px] text-ink-2">
             <span>If I don&apos;t answer, ask again</span>
             <select className={smallSelect} value={form.followUps} onChange={(e) => set({ followUps: Number(e.target.value) })}>
               {[0, 1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n === 0 ? "never" : `${n} time${n > 1 ? "s" : ""}`}</option>)}
@@ -121,21 +119,21 @@ function NotificationsSection() {
 
   let body: React.ReactNode;
   if (!cloudEnabled || !sync.session) {
-    body = <p className="text-sm text-muted">Notifications start working once the app is online and you&apos;re signed in.</p>;
+    body = <p className="text-[13px] text-muted">Notifications start working once the app is online and you&apos;re signed in.</p>;
   } else if (isIOS() && !isStandalone()) {
     body = (
-      <p className="text-sm leading-relaxed text-muted">
+      <p className="text-[13px] leading-relaxed text-muted">
         On iPhone, first add the app to your home screen: tap <b className="text-ink">Share</b>, then{" "}
         <b className="text-ink">Add to Home Screen</b>. Open it from there and come back to this screen.
       </p>
     );
   } else if (!pushSupported()) {
-    body = <p className="text-sm text-muted">This browser can&apos;t receive notifications.</p>;
+    body = <p className="text-[13px] text-muted">This browser can&apos;t receive notifications.</p>;
   } else {
     body = (
       <div className="flex flex-wrap items-center gap-2">
         {on ? (
-          <span className="text-sm font-medium text-accent">On for this device</span>
+          <span className="text-[13px] font-medium text-accent">On for this device</span>
         ) : (
           <button
             className={primaryButton}
@@ -153,7 +151,7 @@ function NotificationsSection() {
         )}
         {on && (
           <button
-            className={`${ghostButton} border border-line`}
+            className={outlineButton}
             disabled={busy}
             onClick={async () => {
               setBusy(true);
@@ -171,7 +169,7 @@ function NotificationsSection() {
   return (
     <Field label="Notifications">
       {body}
-      {message && <p className="mt-2 text-sm text-muted">{message}</p>}
+      {message && <p className="mt-2 text-[13px] text-muted">{message}</p>}
     </Field>
   );
 }
@@ -181,7 +179,7 @@ function AccountSection() {
   if (!cloudEnabled) {
     return (
       <Field label="Account">
-        <p className="text-sm text-muted">Not set up yet, so everything is saved on this device only.</p>
+        <p className="text-[13px] text-muted">Not set up yet, so everything is saved on this device only.</p>
       </Field>
     );
   }
@@ -190,12 +188,12 @@ function AccountSection() {
   return (
     <Field label="Account">
       <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1 text-sm">
+        <div className="min-w-0 flex-1 text-[13.5px]">
           <div className="truncate">{sync.session.user.email}</div>
-          {label && <div className="text-xs text-muted">{label}</div>}
+          {label && <div className="text-[12px] text-muted">{label}</div>}
         </div>
         <button
-          className={`${ghostButton} border border-line`}
+          className={outlineButton}
           onClick={() => {
             if (confirm("Sign out? Your tasks stay saved online.")) signOut();
           }}

@@ -53,6 +53,10 @@ export async function sendToUser(db: SupabaseClient, userId: string, payload: Pu
 
 /** Runs every minute: sends whatever reminders have come due. */
 export async function runReminders(now = Date.now()) {
+  // Until Supabase is connected there's nothing to read, so do nothing rather than fail every minute.
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    return { skipped: "Supabase isn't connected yet" };
+  }
   const db = serviceClient();
   const { data: rows, error } = await db.from("app_state").select("user_id, data");
   if (error) throw error;

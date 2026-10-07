@@ -1,52 +1,108 @@
 @import "tailwindcss";
 
+/* Warm paper, near-black ink, hairlines, one accent. */
 :root {
-  --bg: #f6f6f8;
+  --canvas: #fbfaf7;
+  --rail: #f1eee8;
+  --panel: #f6f4ef;
   --surface: #ffffff;
-  --surface-2: #f0f0f3;
-  --border: #e3e3e8;
-  --text: #1b1b1f;
-  --muted: #6e6e7a;
-  --accent: #4f46e5;
-  --accent-soft: #eef0ff;
-  --danger: #d9302c;
+  --sunken: #f1eee8;
+  --hover: rgba(26, 26, 26, 0.045);
+  --line: #e7e2d9;
+  --line-strong: #d9d2c6;
+  --ink: #1a1a1a;
+  --ink-2: #4a4641;
+  --muted: #8a847b;
+  --accent: #2f5bd8;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(47, 91, 216, 0.1);
+  --danger: #c8442f;
+  --warn: #c98219;
+  --shadow: 0 1px 2px rgba(26, 22, 16, 0.06), 0 8px 28px rgba(26, 22, 16, 0.1);
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0f0f12;
-    --surface: #17171b;
-    --surface-2: #222228;
-    --border: #2d2d35;
-    --text: #ececf1;
-    --muted: #9b9ba7;
-    --accent: #8f89ff;
-    --accent-soft: #26244d;
-    --danger: #ff6b6b;
+    --canvas: #161513;
+    --rail: #11100e;
+    --panel: #1b1a17;
+    --surface: #211f1c;
+    --sunken: #26241f;
+    --hover: rgba(255, 250, 240, 0.05);
+    --line: #2c2a25;
+    --line-strong: #3a3731;
+    --ink: #eceae5;
+    --ink-2: #c4c0b8;
+    --muted: #8e897f;
+    --accent: #7d9bff;
+    --accent-ink: #11100e;
+    --accent-soft: rgba(125, 155, 255, 0.14);
+    --danger: #ef7a62;
+    --warn: #e3a64b;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px rgba(0, 0, 0, 0.45);
     color-scheme: dark;
   }
 }
 
 @theme inline {
-  --color-bg: var(--bg);
+  --color-canvas: var(--canvas);
+  --color-rail: var(--rail);
+  --color-panel: var(--panel);
   --color-surface: var(--surface);
-  --color-surface-2: var(--surface-2);
-  --color-line: var(--border);
-  --color-ink: var(--text);
+  --color-sunken: var(--sunken);
+  --color-hover: var(--hover);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
   --color-muted: var(--muted);
   --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);
   --color-danger: var(--danger);
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --color-warn: var(--warn);
+  --font-sans: "Switzer", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "General Sans", "Switzer", -apple-system, sans-serif;
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --radius-lg: 14px;
+  --shadow-float: var(--shadow);
+  --ease-out-expo: var(--ease);
+}
+
+html,
+body {
+  height: 100%;
 }
 
 body {
-  background: var(--bg);
-  color: var(--text);
+  background: var(--canvas);
+  color: var(--ink);
   font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
+  font-feature-settings: "ss01", "tnum";
+}
+
+/* Grain: kills the flat rendered look. */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.015em;
 }
 
 /* 16px stops iOS zooming into inputs on focus */
@@ -56,53 +112,210 @@ textarea {
   font-size: 16px;
 }
 
+@media (min-width: 768px) {
+  input,
+  select,
+  textarea {
+    font-size: 14px;
+  }
+}
+
+button {
+  cursor: pointer;
+}
+
 button:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+/* ---------- Motion ---------- */
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes drawer-in {
+  from {
+    transform: translateX(-24px);
+    opacity: 0;
+  }
+}
+
+.anim-sheet {
+  animation: sheet-in 0.42s var(--ease) both;
+}
+
+.anim-fade {
+  animation: fade-in 0.3s var(--ease) both;
+}
+
+.anim-drawer {
+  animation: drawer-in 0.38s var(--ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-sheet,
+  .anim-fade,
+  .anim-drawer {
+    animation: none;
+  }
 }
 
 /* ---------- Calendar ---------- */
 .fc {
-  --fc-border-color: var(--border);
-  --fc-page-bg-color: var(--surface);
-  --fc-neutral-bg-color: var(--surface-2);
-  --fc-today-bg-color: color-mix(in srgb, var(--accent) 5%, transparent);
+  --fc-border-color: var(--line);
+  --fc-page-bg-color: var(--canvas);
+  --fc-neutral-bg-color: var(--panel);
+  --fc-today-bg-color: transparent;
   --fc-now-indicator-color: var(--danger);
-  --fc-highlight-color: color-mix(in srgb, var(--accent) 15%, transparent);
+  --fc-highlight-color: var(--accent-soft);
   --fc-event-border-color: transparent;
-  font-size: 13px;
-  background: var(--surface);
-  border-radius: 12px;
+  font-size: 12.5px;
 }
 
-.fc .fc-scrollgrid {
-  border-radius: 12px;
-  overflow: hidden;
+/* Slim scrollbars without arrow buttons (Windows draws arrows otherwise). */
+.fc .fc-scroller::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.fc .fc-scroller::-webkit-scrollbar-button {
+  display: none;
+}
+.fc .fc-scroller::-webkit-scrollbar-track {
+  background: transparent;
+}
+.fc .fc-scroller::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 8px;
+  border: 2px solid var(--canvas);
+}
+/* The header rows only keep a scroller to line up with the grid; hide its thumb. */
+.fc .fc-scrollgrid-section-header .fc-scroller::-webkit-scrollbar-thumb,
+.fc .fc-scrollgrid-section:not(.fc-scrollgrid-section-liquid) .fc-scroller::-webkit-scrollbar-thumb {
+  background: transparent;
 }
 
-.fc .fc-col-header-cell-cushion,
-.fc .fc-daygrid-day-number {
-  color: var(--text);
-  font-weight: 500;
-  padding: 6px 4px;
+/* No boxed frame: the grid sits on the page. */
+.fc .fc-scrollgrid,
+.fc .fc-scrollgrid table {
+  border-left: 0;
+  border-right: 0;
 }
 
-.fc .fc-timegrid-slot-label-cushion,
+.fc-theme-standard .fc-scrollgrid {
+  border-top: 0;
+}
+
+.fc .fc-col-header-cell {
+  border-left-color: transparent;
+  border-right-color: transparent;
+  padding: 6px 0 8px;
+}
+
+.fc .fc-col-header-cell-cushion {
+  padding: 0;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.fc .fc-timegrid-slot {
+  height: 2.75em;
+}
+
+.fc .fc-timegrid-slot-minor {
+  border-top-color: transparent;
+}
+
+.fc .fc-timegrid-slot-label {
+  border-color: transparent;
+  vertical-align: top;
+}
+
+.fc .fc-timegrid-slot-label-cushion {
+  color: var(--muted);
+  font-size: 11px;
+  padding: 0 10px 0 0;
+  transform: translateY(-0.65em);
+  display: inline-block;
+}
+
+.fc .fc-timegrid-axis {
+  border-color: transparent;
+}
+
 .fc .fc-timegrid-axis-cushion {
   color: var(--muted);
   font-size: 11px;
 }
 
-.fc .fc-timegrid-slot {
-  height: 2.6em;
+.fc .fc-timegrid-divider {
+  display: none;
 }
 
-.fc .fc-timegrid-slot-minor {
-  border-top-style: dotted;
+.fc .fc-daygrid-body .fc-daygrid-day {
+  background: transparent;
+}
+
+.fc .fc-daygrid-day-number {
+  color: var(--ink-2);
+  font-size: 12px;
+  padding: 6px 8px;
+  text-decoration: none;
+}
+
+.fc .fc-day-other .fc-daygrid-day-number {
+  color: var(--muted);
+  opacity: 0.6;
+}
+
+.fc .fc-daygrid-day.fc-day-today .fc-daygrid-day-number {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-radius: 999px;
+  min-width: 22px;
+  height: 22px;
+  margin: 4px 6px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fc .fc-daygrid-day-frame {
+  min-height: 4.5em;
 }
 
 .fc .fc-event {
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
+  box-shadow: none;
+}
+
+.fc .fc-timegrid-event {
+  border-radius: 6px;
+}
+
+.fc .fc-timegrid-event-harness-inset .fc-timegrid-event {
+  box-shadow: 0 0 0 1.5px var(--canvas);
 }
 
 .fc .ev-flex {
@@ -114,30 +327,30 @@ button:disabled {
 }
 
 .fc .ev-done {
-  opacity: 0.45;
+  opacity: 0.4;
 }
 
 .fc .ev-done .fc-ev-title {
   text-decoration: line-through;
 }
 
-.fc .ev-issue {
-  outline: 2px solid var(--danger);
-  outline-offset: -1px;
-}
-
 .fc .ev-deadline {
   font-style: italic;
 }
 
+.fc .ev-issue {
+  outline: 1.5px solid var(--danger);
+  outline-offset: -1.5px;
+}
+
 .fc-ev {
   overflow: hidden;
-  padding: 2px 4px;
-  line-height: 1.25;
+  padding: 3px 6px;
+  line-height: 1.3;
 }
 
 .fc-ev-title {
-  font-weight: 600;
+  font-weight: 550;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -145,36 +358,61 @@ button:disabled {
 
 .fc-ev-time {
   font-size: 11px;
-  opacity: 0.8;
+  opacity: 0.72;
+  font-variant-numeric: tabular-nums;
 }
 
 .fc .fc-daygrid-event .fc-ev {
-  padding: 1px 4px;
+  padding: 1px 5px;
 }
 
-.fc .fc-daygrid-day-frame {
-  min-height: 3.5em;
+.fc .fc-daygrid-event-dot {
+  display: none;
 }
 
 .fc .fc-timegrid-now-indicator-line {
-  border-width: 2px 0 0;
+  border-width: 1.5px 0 0;
+}
+
+.fc .fc-timegrid-now-indicator-arrow {
+  border: 0;
+  width: 7px;
+  height: 7px;
+  margin-top: -3.5px;
+  border-radius: 99px;
+  background: var(--fc-now-indicator-color);
+  left: auto;
+  right: -4px;
 }
 
 .fc .fc-more-link {
   color: var(--muted);
+  font-size: 11px;
 }
 
 .fc .fc-popover {
   background: var(--surface);
-  border-color: var(--border);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow);
 }
 
 .fc .fc-popover-header {
-  background: var(--surface-2);
-  color: var(--text);
+  background: transparent;
+  color: var(--ink);
+  padding: 8px 10px 4px;
 }
 
-/* The thing being dragged from the "No time yet" panel */
+.fc .fc-highlight {
+  border-radius: 6px;
+}
+
 .fc-event-dragging {
-  opacity: 0.9;
+  opacity: 0.92;
+}
+
+/* Scrollbars that don't shout */
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
 }

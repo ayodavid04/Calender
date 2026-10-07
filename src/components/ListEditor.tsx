@@ -76,18 +76,18 @@ export function ListEditor({ listId, onClose }: { listId?: string; onClose: () =
           </select>
         </Field>
         <Field label="When tasks can be moved to">
-          <div className="mb-2 grid grid-cols-2 gap-1 rounded-lg bg-surface-2 p-1 text-sm">
+          <div className="mb-3 grid grid-cols-2 gap-1 rounded-[var(--radius-md)] bg-sunken p-[3px] text-[13px]">
             <button
               type="button"
               onClick={() => setHours(null)}
-              className={`rounded-md py-1.5 font-medium ${!hours ? "bg-surface shadow-sm" : "text-muted"}`}
+              className={`rounded-[6px] py-[5px] font-medium transition-all ${!hours ? "bg-surface text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]" : "text-muted hover:text-ink"}`}
             >
               Normal ({fmtTime(dayStart)} to {fmtTime(dayEnd)})
             </button>
             <button
               type="button"
               onClick={() => setHours(hours ?? { start: dayStart, end: dayEnd, days: [1, 2, 3, 4, 5] })}
-              className={`rounded-md py-1.5 font-medium ${hours ? "bg-surface shadow-sm" : "text-muted"}`}
+              className={`rounded-[6px] py-[5px] font-medium transition-all ${hours ? "bg-surface text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]" : "text-muted hover:text-ink"}`}
             >
               Custom
             </button>
@@ -108,7 +108,7 @@ function HoursPicker({ hours, onChange }: { hours: Hours; onChange: (h: Hours) =
     <div>
       <div className="mb-2 flex items-center gap-2">
         <input type="time" step={900} className={inputClass} value={hours.start} onChange={(e) => e.target.value && onChange({ ...hours, start: e.target.value })} />
-        <span className="text-sm text-muted">to</span>
+        <span className="text-[13px] text-muted">to</span>
         <input type="time" step={900} className={inputClass} value={hours.end} onChange={(e) => e.target.value && onChange({ ...hours, end: e.target.value })} />
       </div>
       <div className="flex gap-1">
@@ -119,7 +119,7 @@ function HoursPicker({ hours, onChange }: { hours: Hours; onChange: (h: Hours) =
               type="button"
               key={d}
               onClick={() => onChange({ ...hours, days: on ? hours.days.filter((x) => x !== d) : [...hours.days, d] })}
-              className={`h-9 flex-1 rounded-lg text-sm font-medium ${on ? "bg-accent text-white" : "bg-surface-2 text-muted"}`}
+              className={`h-9 flex-1 rounded-[var(--radius-sm)] text-[13px] font-medium transition-colors ${on ? "bg-accent text-accent-ink" : "bg-sunken text-muted hover:text-ink"}`}
               aria-pressed={on}
             >
               {DAY_LETTERS[d]}

@@ -7,7 +7,7 @@ import { buildGroups, isOverdue, viewTitle } from "@/lib/views";
 import type { List, Task, ViewId } from "@/lib/types";
 import { Icon } from "./Icon";
 import { QuickAdd } from "./QuickAdd";
-import { INBOX_COLOR, PRIORITY_COLORS, useNow, useUI, type Draft } from "./ui";
+import { INBOX_COLOR, PRIORITY_COLORS, useNow, usePref, useUI, type Draft } from "./ui";
 
 function defaultsFor(view: ViewId, today: string): Draft {
   if (view === "today") return { day: today };
@@ -24,47 +24,75 @@ export function TaskList({ view, onMenu }: { view: ViewId; onMenu: () => void })
   const groups = useMemo(() => buildGroups(view, state, today), [view, state, today]);
   const listsById = useMemo(() => new Map(state.lists.map((l) => [l.id, l])), [state.lists]);
   const currentList = view.startsWith("list:") ? listsById.get(view.slice(5)) : undefined;
+  const [folded, setFolded] = usePref<string[]>("foldedGroups", []);
+  const total = groups.reduce((n, g) => n + g.tasks.length, 0);
+
+  const toggle = (key: string) => setFolded(folded.includes(key) ? folded.filter((k) => k !== key) : [...folded, key]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-2 px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))] md:px-6 md:pt-5">
-        <button onClick={onMenu} className="-ml-1 rounded-lg p-1.5 text-muted hover:bg-surface-2 md:hidden" aria-label="Lists">
+      <header className="mx-auto flex w-full max-w-[840px] items-center gap-2.5 px-4 pb-3 pt-[max(0.9rem,env(safe-area-inset-top))] md:px-10 md:pb-4 md:pt-7">
+        <button onClick={onMenu} className="-ml-1.5 rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink md:hidden" aria-label="Lists">
           <Icon name="menu" />
         </button>
-        {currentList && <span className="h-3 w-3 rounded-full" style={{ background: currentList.color }} />}
-        <h1 className="flex-1 truncate text-xl font-semibold">{viewTitle(view, state)}</h1>
+        <h1 className="font-display min-w-0 flex-1 truncate text-[22px] font-semibold leading-none md:text-[26px]">
+          {currentList && <span className="mr-2.5 inline-block h-2.5 w-2.5 -translate-y-[3px] rounded-full" style={{ background: currentList.color }} />}
+          {viewTitle(view, state)}
+          {total > 0 && view !== "closed" && <span className="ml-2.5 text-[15px] font-normal text-muted tabular-nums">{total}</span>}
+        </h1>
         {currentList && (
-          <button onClick={() => ui.openList(currentList.id)} className="rounded-lg p-1.5 text-muted hover:bg-surface-2" aria-label="Edit list">
+          <button onClick={() => ui.openList(currentList.id)} className="rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink" aria-label="Edit list">
             <Icon name="edit" size={16} />
           </button>
         )}
       </header>
 
-      <div className="flex-1 overflow-y-auto px-4 pb-28 md:px-6 md:pb-8">
-        {view !== "closed" && (
-          <div className="mb-4">
-            <QuickAdd key={view} defaults={defaultsFor(view, today)} />
-          </div>
-        )}
+      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-32 md:px-10 md:pb-10">
+        <div className="mx-auto max-w-[760px]">
+          {view !== "closed" && (
+            <div className="mb-6">
+              <QuickAdd key={view} defaults={defaultsFor(view, today)} />
+            </div>
+          )}
 
-        {groups.length === 0 && (
-          <p className="mt-16 text-center text-sm text-muted">
-            {view === "closed" ? "Nothing completed yet." : "Nothing here. Add something above."}
-          </p>
-        )}
+          {groups.length === 0 && (
+            <div className="mt-20 text-center">
+              <p className="font-display text-[15px] font-medium text-ink-2">{view === "closed" ? "Nothing finished yet" : "All clear"}</p>
+              <p className="mt-1 text-[13px] text-muted">{view === "closed" ? "Ticked-off tasks show up here." : "Add something above when it comes to mind."}</p>
+            </div>
+          )}
 
-        {groups.map((g) => (
-          <section key={g.key} className="mb-5">
-            <h2 className={`mb-1 px-1 text-xs font-semibold uppercase tracking-wide ${g.tone === "danger" ? "text-danger" : "text-muted"}`}>
-              {g.label} <span className="font-normal">{g.tasks.length}</span>
-            </h2>
-            <ul className="overflow-hidden rounded-xl border border-line bg-surface">
-              {g.tasks.map((t) => (
-                <TaskRow key={t.id} task={t} list={t.listId ? listsById.get(t.listId) : undefined} showList={!currentList} today={today} now={now} />
-              ))}
-            </ul>
-          </section>
-        ))}
+          {groups.map((g) => {
+            const isFolded = folded.includes(g.key);
+            return (
+              <section key={g.key} className="mb-5">
+                <button
+                  onClick={() => toggle(g.key)}
+                  className="group mb-0.5 flex w-full items-center gap-1.5 py-1 text-left"
+                  aria-expanded={!isFolded}
+                >
+                  <Icon name={isFolded ? "right" : "down"} size={13} className="text-muted" />
+                  <span className={`text-[13px] font-semibold ${g.tone === "danger" ? "text-danger" : "text-ink"}`}>{g.label}</span>
+                  <span className="text-[12px] text-muted tabular-nums">{g.tasks.length}</span>
+                </button>
+                {!isFolded && (
+                  <ul>
+                    {g.tasks.map((t) => (
+                      <TaskRow
+                        key={t.id}
+                        task={t}
+                        list={t.listId ? listsById.get(t.listId) : undefined}
+                        showList={!currentList}
+                        today={today}
+                        now={now}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </section>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
@@ -77,52 +105,62 @@ function TaskRow({ task, list, showList, today, now }: { task: Task; list?: List
   const missed =
     !closed && task.kind === "flexible" && !!task.day && !!task.time && toDate(task.day, task.time).getTime() + task.duration * 60000 < now;
 
-  const when: string[] = [];
-  if (task.day) when.push(fmtDay(task.day));
-  if (task.time) when.push(`${fmtTime(task.time)} · ${fmtDuration(task.duration)}`);
+  const dateText = task.day ? `${fmtDay(task.day)}${task.time ? `, ${fmtTime(task.time)}` : ""}` : task.deadline ? `Due ${fmtDay(task.deadline)}` : "";
+  const dateTone = closed ? "text-muted" : overdue ? "text-danger" : (task.day ?? task.deadline) === today ? "text-accent" : "text-muted";
 
   return (
-    <li className="flex items-start gap-3 border-b border-line px-3 py-2.5 last:border-b-0">
-      <button
-        onClick={() => toggleDone(task.id)}
-        className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-2"
-        style={{
-          borderColor: closed ? "var(--muted)" : PRIORITY_COLORS[task.priority],
-          background: task.status === "done" ? "var(--muted)" : undefined,
-        }}
-        aria-label={task.status === "done" ? "Mark not done" : "Mark done"}
-      >
-        {task.status === "done" && <Icon name="check" size={13} className="text-surface" />}
-        {task.status === "wont" && <Icon name="x" size={13} className="text-muted" />}
-      </button>
-      <button onClick={() => ui.openEdit(task.id)} className="min-w-0 flex-1 text-left">
-        <div className={`truncate ${closed ? "text-muted line-through" : ""}`}>{task.title}</div>
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
-          {when.length > 0 && <span className={overdue ? "text-danger" : ""}>{when.join(" ")}</span>}
-          {task.deadline && <span className={task.deadline < today && !closed ? "text-danger" : ""}>Due {fmtDay(task.deadline)}</span>}
-          {task.kind === "fixed" && (
-            <span className="flex items-center gap-0.5"><Icon name="lock" size={11} /> Fixed</span>
-          )}
-          {showList && (
-            <span className="flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full" style={{ background: list?.color ?? INBOX_COLOR }} />
-              {list?.name ?? "Inbox"}
-            </span>
-          )}
-          {task.tags.map((tag) => <span key={tag}>#{tag}</span>)}
-          {task.notes && <Icon name="note" size={12} />}
-          {task.issue && !closed && <span className="font-medium text-danger">Doesn&apos;t fit</span>}
-        </div>
-      </button>
-      {missed && (
+    <li className="group relative">
+      <div className="flex items-center gap-3 rounded-[var(--radius-sm)] px-1.5 py-[9px] transition-colors duration-150 hover:bg-hover">
         <button
-          onClick={() => moveLater(task.id)}
-          className="shrink-0 self-center rounded-lg border border-line px-2 py-1 text-xs font-medium text-ink hover:bg-surface-2"
-          title="Move it to the next free slot"
+          onClick={() => toggleDone(task.id)}
+          className="flex h-[17px] w-[17px] shrink-0 items-center justify-center rounded-[4px] border-[1.5px] transition-colors duration-200"
+          style={{
+            borderColor: closed ? "var(--line-strong)" : PRIORITY_COLORS[task.priority],
+            background: task.status === "done" ? "var(--line-strong)" : task.priority && !closed ? `color-mix(in srgb, ${PRIORITY_COLORS[task.priority]} 8%, transparent)` : undefined,
+          }}
+          aria-label={task.status === "done" ? "Mark not done" : "Mark done"}
         >
-          Didn&apos;t do it
+          {task.status === "done" && <Icon name="check" size={11} className="text-surface" />}
+          {task.status === "wont" && <Icon name="x" size={11} className="text-muted" />}
         </button>
-      )}
+
+        <button onClick={() => ui.openEdit(task.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+          <span className={`min-w-0 flex-1 truncate text-[14px] ${closed ? "text-muted line-through decoration-line-strong" : "text-ink"}`}>
+            {task.title}
+            {task.kind === "fixed" && <Icon name="lock" size={11} className="ml-1.5 inline -translate-y-px text-muted" />}
+            {task.notes && <Icon name="note" size={11} className="ml-1.5 inline -translate-y-px text-muted" />}
+          </span>
+          <span className="hidden shrink-0 items-center gap-2 sm:flex">
+            {task.issue && !closed && <span className="text-[12px] font-medium text-danger">Doesn&apos;t fit</span>}
+            {task.tags.map((tag) => (
+              <span key={tag} className="rounded-[4px] bg-sunken px-1.5 py-px text-[11.5px] text-ink-2">
+                {tag}
+              </span>
+            ))}
+            {showList && (
+              <span className="flex items-center gap-1.5 text-[12px] text-muted">
+                <span className="h-[7px] w-[7px] rounded-full" style={{ background: list?.color ?? INBOX_COLOR }} />
+                {list?.name ?? "Inbox"}
+              </span>
+            )}
+          </span>
+          <span className={`shrink-0 text-[12px] tabular-nums ${dateTone}`}>
+            {dateText}
+            {task.time && <span className="ml-1 text-muted">· {fmtDuration(task.duration)}</span>}
+          </span>
+        </button>
+
+        {missed && (
+          <button
+            onClick={() => moveLater(task.id)}
+            className="shrink-0 rounded-[var(--radius-sm)] border border-line px-2 py-[3px] text-[12px] font-medium text-ink-2 transition-colors hover:border-line-strong hover:bg-surface hover:text-ink"
+            title="Move it to the next free slot"
+          >
+            Didn&apos;t do it
+          </button>
+        )}
+      </div>
+      <div className="pointer-events-none absolute bottom-0 left-[38px] right-1.5 h-px bg-line group-last:hidden" />
     </li>
   );
 }

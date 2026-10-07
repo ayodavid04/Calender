@@ -54,17 +54,17 @@ export function useNow(): number {
 }
 
 export const LIST_COLORS = [
-  "#4f46e5", "#1c7ed6", "#0c8599", "#2f9e44", "#66a80f",
-  "#f08c00", "#e8590c", "#e03131", "#c2255c", "#9c36b5", "#868e96",
+  "#2f5bd8", "#3a8fb7", "#2f8f7a", "#4f9a55", "#9a9a2f",
+  "#c98219", "#c4622d", "#c8442f", "#b8476e", "#8a5cc2", "#8a847b",
 ];
 
-export const INBOX_COLOR = "#868e96";
+export const INBOX_COLOR = "#8a847b";
 
 export const PRIORITY_COLORS: Record<number, string> = {
   0: "var(--muted)",
-  1: "#1c7ed6",
-  2: "#f08c00",
-  3: "#e03131",
+  1: "#3a76d6",
+  2: "#d98a1c",
+  3: "#d4483a",
 };
 
 export const PRIORITY_NAMES = ["None", "Low", "Medium", "High"] as const;
