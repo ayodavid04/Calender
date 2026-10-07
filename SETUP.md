@@ -25,10 +25,13 @@ Both are free.
 
    The push keys (VAPID) are already filled in. Don't paste any keys into the chat.
 
-## Part 2: Online (Claude does this once you say go)
+## Part 2: Online
 
-1. Claude creates a free Netlify site for the app, copies the keys from `.env.local` into it,
-   and puts it online. You get a link like `https://something.netlify.app`.
+The app is live at **https://app--davids-planner.netlify.app** (a Netlify preview link, because the
+account's free production deploys are paused until the credit reset on 12 Oct). Code is on GitHub at
+github.com/ayodavid04/calender.
+
+1. Once Supabase is connected, Claude adds its keys to Netlify and redeploys.
 2. On your iPhone, open that link in **Safari**.
 3. Tap **Create your account** and make your login.
 4. Back in Supabase: **Authentication** > **Sign In / Providers**, turn OFF
