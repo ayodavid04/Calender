@@ -1,0 +1,87 @@
+export type Priority = 0 | 1 | 2 | 3; // none, low, medium, high
+export type Status = "todo" | "done" | "wont";
+export type Kind = "flexible" | "fixed";
+
+export interface Task {
+  id: string;
+  title: string;
+  notes: string;
+  listId: string | null; // null = Inbox
+  tags: string[];
+  priority: Priority;
+  day: string | null; // "YYYY-MM-DD", local
+  time: string | null; // "HH:mm", local; only set when day is set
+  duration: number; // minutes
+  deadline: string | null; // "YYYY-MM-DD"
+  kind: Kind;
+  status: Status;
+  createdAt: string;
+  closedAt: string | null;
+  /** Set when the app couldn't find a new slot for it, e.g. "No free time before Fri". */
+  issue?: string | null;
+  /** Minutes before the start to remind. null/undefined = the defaults in settings. */
+  reminders?: number[] | null;
+  /** For syncing: the newest version of a task wins. */
+  updatedAt?: string;
+}
+
+export interface Hours {
+  start: string; // "HH:mm"
+  end: string; // "HH:mm"
+  days: number[]; // 0 = Sunday ... 6 = Saturday
+}
+
+export interface List {
+  id: string;
+  name: string;
+  color: string;
+  folderId: string | null;
+  order: number;
+  /** When tasks in this list may be moved to. null = the normal working hours. */
+  hours?: Hours | null;
+}
+
+export interface Settings {
+  dayStart: string; // "HH:mm"
+  dayEnd: string; // "HH:mm"
+  /** Minutes before a timed task to send a reminder. 0 = when it starts. */
+  reminders: number[];
+  /** Ask "Did you do it?" when a flexible task's time ends. */
+  askAfter: boolean;
+  /** How many times to ask again if there's no answer, and how far apart. */
+  followUps: number;
+  followUpEvery: number; // minutes
+  /** Where the user is, so the reminder server knows what "3pm" means. */
+  timeZone: string;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  dayStart: "09:00",
+  dayEnd: "21:00",
+  reminders: [60, 30, 15, 5],
+  askAfter: true,
+  followUps: 3,
+  followUpEvery: 15,
+  timeZone: "Europe/London",
+};
+
+export interface Folder {
+  id: string;
+  name: string;
+  order: number;
+  collapsed?: boolean;
+}
+
+export interface AppState {
+  tasks: Task[];
+  lists: List[];
+  folders: Folder[];
+  settings: Settings;
+  /** For syncing: when lists, folders or settings last changed. */
+  metaUpdatedAt?: string;
+  /** For syncing: ids of deleted tasks and when, so a delete on one device sticks. */
+  deleted?: Record<string, string>;
+}
+
+export type SmartView = "today" | "tomorrow" | "next7" | "overdue" | "inbox" | "closed";
+export type ViewId = SmartView | `list:${string}`;
