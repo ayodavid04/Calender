@@ -6,7 +6,8 @@ import { parseIcs, routinesFromIcs, type RoutineDraft } from "@/lib/icsImport";
 import { cloudEnabled, signOut, useSync } from "@/lib/sync";
 import { enablePush, hasSubscription, isIOS, isStandalone, pushSupported, sendTestPush } from "@/lib/push";
 import type { Settings } from "@/lib/types";
-import { Field, Sheet, ghostButton, inputClass, outlineButton, primaryButton, smallSelect } from "./Sheet";
+import { getTheme, setTheme, type Theme } from "@/lib/theme";
+import { Field, Segmented, Sheet, ghostButton, inputClass, outlineButton, primaryButton, smallSelect } from "./Sheet";
 
 export const REMINDER_CHOICES = [
   { m: 1440, label: "1 day" },
@@ -96,6 +97,7 @@ export function SettingsEditor({ onClose }: { onClose: () => void }) {
         </>
       }
     >
+      <AppearanceSection />
       <ImportSection onDone={onClose} />
 
       <Field label="Normal working hours" hint="When a task has to move or the app finds it a time, it stays inside these hours. A list can have its own hours instead.">
@@ -178,6 +180,28 @@ export function SettingsEditor({ onClose }: { onClose: () => void }) {
       <NotificationsSection />
       <AccountSection />
     </Sheet>
+  );
+}
+
+/** Light, dark or match the phone. Takes effect straight away and is kept on this device. */
+function AppearanceSection() {
+  const [theme, setLocal] = useState<Theme>(getTheme);
+  return (
+    <Field label="Appearance">
+      <Segmented
+        className="[&>button]:whitespace-nowrap"
+        value={theme}
+        onChange={(t) => {
+          setLocal(t);
+          setTheme(t);
+        }}
+        options={[
+          { value: "system", label: "Match phone" },
+          { value: "light", label: "Light" },
+          { value: "dark", label: "Dark" },
+        ]}
+      />
+    </Field>
   );
 }
 

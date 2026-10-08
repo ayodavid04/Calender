@@ -23,8 +23,9 @@
   color-scheme: light;
 }
 
+/* Dark: follows the phone unless Settings picks Light or Dark. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --canvas: #161513;
     --rail: #11100e;
     --panel: #1b1a17;
@@ -44,6 +45,27 @@
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px rgba(0, 0, 0, 0.45);
     color-scheme: dark;
   }
+}
+
+:root[data-theme="dark"] {
+  --canvas: #161513;
+  --rail: #11100e;
+  --panel: #1b1a17;
+  --surface: #211f1c;
+  --sunken: #26241f;
+  --hover: rgba(255, 250, 240, 0.05);
+  --line: #2c2a25;
+  --line-strong: #3a3731;
+  --ink: #eceae5;
+  --ink-2: #c4c0b8;
+  --muted: #8e897f;
+  --accent: #7d9bff;
+  --accent-ink: #11100e;
+  --accent-soft: rgba(125, 155, 255, 0.14);
+  --danger: #ef7a62;
+  --warn: #e3a64b;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px rgba(0, 0, 0, 0.45);
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -75,6 +97,18 @@
 html,
 body {
   height: 100%;
+}
+
+/* No double-tap zoom delay on iPhone. */
+html {
+  touch-action: manipulation;
+}
+
+button,
+[role="button"] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 body {
@@ -229,7 +263,57 @@ button:disabled {
 .fc .fc-col-header-cell {
   border-left-color: transparent;
   border-right-color: transparent;
-  padding: 6px 0 8px;
+  padding: 2px 0 6px;
+}
+
+@media (min-width: 768px) {
+  .fc .fc-col-header-cell {
+    padding: 6px 0 8px;
+  }
+}
+
+/* Phone: one-line blocks a touch smaller so they fit a 10 minute slot. */
+@media (max-width: 767px) {
+  .fc-ev {
+    padding: 4px 6px;
+    font-size: 12px;
+  }
+  .fc-ev-line {
+    padding-top: 0;
+    padding-bottom: 0;
+    line-height: 12.5px;
+  }
+}
+
+/* 7 days on a phone: narrow columns, so titles wrap and the time and lock icon step aside. */
+@media (max-width: 767px) {
+  .fc-timeGrid7Day-view .fc-ev {
+    padding: 3px 3px 2px 4px;
+    font-size: 10.5px;
+    line-height: 12px;
+  }
+  .fc-timeGrid7Day-view .fc-ev:not(.fc-ev-line) .fc-ev-title {
+    white-space: normal;
+    overflow-wrap: break-word;
+    text-overflow: clip;
+  }
+  .fc-direction-ltr .fc-timeGrid7Day-view .fc-timegrid-col-events {
+    margin: 0 2px 0 1px;
+  }
+  .fc .fc-timeGrid7Day-view .fc-timegrid-event-harness > .fc-timegrid-event {
+    right: 1px;
+  }
+  .fc-timeGrid7Day-view .fc-ev-time,
+  .fc-timeGrid7Day-view .fc-ev svg {
+    display: none;
+  }
+}
+
+/* Long-press drags blocks on iPhone, so no text selection or callout menu on them. */
+.fc {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .fc .fc-col-header-cell-cushion {
@@ -238,8 +322,25 @@ button:disabled {
   text-decoration: none;
 }
 
+/* 88px an hour on a phone, 96px on a laptop: even a 10 minute block holds its title on one line. */
 .fc .fc-timegrid-slot {
-  height: 2.75em;
+  height: 44px;
+}
+
+@media (min-width: 768px) {
+  .fc .fc-timegrid-slot {
+    height: 48px;
+  }
+}
+
+/* Weekends sit back a touch. */
+.fc .fc-timegrid-col.fc-day-sat,
+.fc .fc-timegrid-col.fc-day-sun {
+  background: color-mix(in srgb, var(--ink) 2%, transparent);
+}
+
+.fc .fc-timegrid-col {
+  border-color: color-mix(in srgb, var(--line) 70%, transparent);
 }
 
 .fc .fc-timegrid-slot-minor {
@@ -253,8 +354,8 @@ button:disabled {
 
 .fc .fc-timegrid-slot-label-cushion {
   color: var(--muted);
-  font-size: 11px;
-  padding: 0 10px 0 0;
+  font-size: 11.5px;
+  padding: 0 12px 0 4px;
   transform: translateY(-0.65em);
   display: inline-block;
 }
@@ -313,18 +414,35 @@ button:disabled {
 
 .fc .fc-timegrid-event {
   border-radius: 6px;
+  margin: 0;
+}
+
+/* A small gap round every block so neighbours never touch. */
+.fc .fc-timegrid-event-harness > .fc-timegrid-event {
+  top: 1px;
+  bottom: 1px;
+  right: 3px;
+}
+
+.fc-direction-ltr .fc-timegrid-col-events {
+  margin: 0 6px 0 3px;
+}
+
+.fc .fc-timegrid-event .fc-event-main {
+  padding: 0;
 }
 
 .fc .fc-timegrid-event-harness-inset .fc-timegrid-event {
-  box-shadow: 0 0 0 1.5px var(--canvas);
+  box-shadow: none;
 }
 
-.fc .ev-flex {
+.fc .ev-flex,
+.fc .ev-fixed {
   border-width: 0 0 0 3px !important;
 }
 
-.fc .ev-fixed {
-  border-width: 0 !important;
+.fc .fc-timegrid-event:hover {
+  filter: brightness(1.06);
 }
 
 .fc .ev-done {
@@ -346,25 +464,54 @@ button:disabled {
 
 .fc-ev {
   overflow: hidden;
-  padding: 3px 6px;
-  line-height: 1.3;
+  height: 100%;
+  padding: 5px 8px;
+  font-size: 12.5px;
+  line-height: 16px;
 }
 
 .fc-ev-title {
-  font-weight: 550;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .fc-ev-time {
-  font-size: 11px;
-  opacity: 0.72;
+  font-size: 11.5px;
+  opacity: 0.7;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* One-line blocks: title, then the time beside it. */
+.fc-ev-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding-top: 0;
+  padding-bottom: 0;
+  line-height: 14px;
+}
+
+.fc-ev-line .fc-ev-title {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.fc-ev-line .fc-ev-time {
+  flex: none;
+}
+
+/* Week columns are narrow: short blocks show only their title, the grid already says when. */
+.fc-timeGridWeek-view .fc-ev-line .fc-ev-time,
+.fc-timeGrid3Day-view .fc-ev-line .fc-ev-time,
+.fc-timeGrid7Day-view .fc-ev-line .fc-ev-time {
+  display: none;
 }
 
 .fc .fc-daygrid-event .fc-ev {
-  padding: 1px 5px;
+  padding: 2px 6px;
 }
 
 .fc .fc-daygrid-event-dot {
@@ -377,13 +524,23 @@ button:disabled {
 
 .fc .fc-timegrid-now-indicator-arrow {
   border: 0;
-  width: 7px;
-  height: 7px;
-  margin-top: -3.5px;
-  border-radius: 99px;
-  background: var(--fc-now-indicator-color);
+  margin-top: -9px;
   left: auto;
-  right: -4px;
+  right: 4px;
+  z-index: 5;
+}
+
+/* Current time in a pill on the hour column, like Notion Calendar. */
+.fc-now-time {
+  display: block;
+  background: var(--fc-now-indicator-color);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 18px;
+  padding: 0 6px;
+  border-radius: 99px;
+  font-variant-numeric: tabular-nums;
 }
 
 .fc .fc-more-link {

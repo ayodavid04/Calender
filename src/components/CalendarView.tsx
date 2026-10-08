@@ -7,7 +7,7 @@ import dayGridPlugin from "@fullcalendar/daygrid";
 import listPlugin from "@fullcalendar/list";
 import interactionPlugin, { type DateClickArg, type DropArg, type EventResizeDoneArg } from "@fullcalendar/interaction";
 import enGbLocale from "@fullcalendar/core/locales/en-gb";
-import type { DateSelectArg, DatesSetArg, DayHeaderContentArg, EventClickArg, EventContentArg, EventDropArg, EventInput } from "@fullcalendar/core";
+import type { DateSelectArg, DatesSetArg, DayHeaderContentArg, EventClickArg, EventContentArg, EventDropArg, EventInput, NowIndicatorContentArg } from "@fullcalendar/core";
 import { placed, updateTask, useAppState } from "@/lib/store";
 import { hm, toDate, todayYmd, ymd } from "@/lib/dates";
 import type { Task } from "@/lib/types";
@@ -16,7 +16,23 @@ import { Icon } from "./Icon";
 import { Segmented } from "./Sheet";
 import { INBOX_COLOR, usePref, useUI } from "./ui";
 
-type CalView = "timeGridDay" | "timeGridWeek" | "dayGridMonth" | "listWeek";
+type CalView = "timeGridDay" | "timeGrid3Day" | "timeGrid7Day" | "timeGridWeek" | "dayGridMonth" | "listWeek";
+
+// Week runs Monday to Sunday; 3 days and 7 days start from the day you're looking at.
+const PHONE_VIEWS: { value: CalView; label: string }[] = [
+  { value: "timeGridDay", label: "Day" },
+  { value: "timeGrid3Day", label: "3 days" },
+  { value: "timeGrid7Day", label: "7 days" },
+  { value: "dayGridMonth", label: "Month" },
+  { value: "listWeek", label: "Agenda" },
+];
+const LAPTOP_VIEWS: { value: CalView; label: string }[] = [
+  { value: "timeGridDay", label: "Day" },
+  { value: "timeGridWeek", label: "Week" },
+  { value: "timeGrid7Day", label: "7 days" },
+  { value: "dayGridMonth", label: "Month" },
+  { value: "listWeek", label: "Agenda" },
+];
 
 const TIME_FORMAT = { hour: "numeric", minute: "2-digit", hour12: true, meridiem: "short", omitZeroMinute: true } as const;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -40,7 +56,11 @@ export function CalendarView({
   const ui = useUI();
   const calRef = useRef<FullCalendar>(null);
   const lastSelect = useRef(0);
-  const [calView, setCalView] = usePref<CalView>("calView", "timeGridDay");
+  const [savedView, setCalView] = usePref<CalView>("calView", "timeGridDay");
+  const [phone] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches);
+  // Phones offer 3 days instead of Week, laptops the other way round.
+  const calView: CalView = phone && savedView === "timeGridWeek" ? "timeGrid3Day" : !phone && savedView === "timeGrid3Day" ? "timeGridWeek" : savedView;
+  const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
   const [showStrip, setShowStrip] = useState(false);
   const [title, setTitle] = useState<{ main: string; sub: string }>({ main: "", sub: "" });
   const [showingToday, setShowingToday] = useState(true);
@@ -61,12 +81,13 @@ export function CalendarView({
       const done = t.status === "done";
       const fixed = t.kind === "fixed";
       const classNames = [fixed ? "ev-fixed" : "ev-flex", done ? "ev-done" : "", t.issue && !done ? "ev-issue" : ""];
+      // Soft tint with a coloured edge, like Notion Calendar. Fixed blocks get a stronger tint than flexible ones.
       const base = {
         id: t.id,
         title: t.title,
-        backgroundColor: fixed ? color : `color-mix(in srgb, ${color} 13%, var(--surface))`,
+        backgroundColor: `color-mix(in srgb, ${color} ${fixed ? 34 : 18}%, var(--canvas))`,
         borderColor: color,
-        textColor: fixed ? "#fff" : "var(--ink)",
+        textColor: `color-mix(in srgb, ${color} 30%, var(--ink))`,
         editable: !done,
         classNames,
         extendedProps: { kind: t.kind, routine: !!t.routineId },
@@ -138,9 +159,13 @@ export function CalendarView({
       const end = new Date(arg.view.currentEnd.getTime() - 86400000);
       setTitle({ main: "Agenda", sub: `${start.getDate()} ${MONTHS[start.getMonth()].slice(0, 3)} to ${end.getDate()} ${MONTHS[end.getMonth()].slice(0, 3)}` });
     } else if (type === "timeGridDay") {
-      setTitle({ main: WEEKDAYS[start.getDay()], sub: `${start.getDate()} ${MONTHS[start.getMonth()]}` });
+      setTitle(
+        phone
+          ? { main: `${WEEKDAYS[start.getDay()].slice(0, 3)} ${start.getDate()}`, sub: MONTHS[start.getMonth()].slice(0, 3) }
+          : { main: WEEKDAYS[start.getDay()], sub: `${start.getDate()} ${MONTHS[start.getMonth()]}` },
+      );
     } else {
-      setTitle({ main: MONTHS[start.getMonth()], sub: String(start.getFullYear()) });
+      setTitle({ main: MONTHS[start.getMonth()], sub: phone ? "" : String(start.getFullYear()) });
     }
     const now = Date.now();
     setShowingToday(start.getTime() <= now && now < arg.view.currentEnd.getTime());
@@ -148,9 +173,29 @@ export function CalendarView({
     if (type !== calView) setCalView(type);
   };
 
+  // On a phone, swipe left or right across the calendar to go forward or back.
+  const onTouchStart = (e: React.TouchEvent) => {
+    const t = e.touches[0];
+    swipe.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, t: Date.now() } : null;
+  };
+  const onTouchEnd = (e: React.TouchEvent) => {
+    const start = swipe.current;
+    swipe.current = null;
+    if (!start || document.querySelector(".fc-event-dragging, .fc-event-resizing")) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Date.now() - start.t < 600 && Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 2) {
+      if (dx < 0) api()?.next();
+      else api()?.prev();
+    }
+  };
+
+  const hasAllDay = events.some((e) => e.allDay);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-3 px-4 pb-3 pt-[max(0.9rem,env(safe-area-inset-top))] md:px-6 md:pb-4 md:pt-5">
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-3 px-4 pb-2.5 pt-[max(0.75rem,env(safe-area-inset-top))] md:gap-x-3 md:px-6 md:pb-4 md:pt-5">
         <button onClick={onMenu} className="-ml-1.5 rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink md:hidden" aria-label="Lists">
           <Icon name="menu" />
         </button>
@@ -158,43 +203,60 @@ export function CalendarView({
           {title.main} <span className="font-normal text-muted">{title.sub}</span>
         </h1>
 
-        <div className="order-last flex w-full items-center gap-2 md:order-none md:w-auto">
-          <div className="flex items-center">
-            <button onClick={() => api()?.prev()} className="rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink" aria-label="Previous">
-              <Icon name="left" size={17} />
-            </button>
+        {phone ? (
+          <>
             <button
               onClick={() => api()?.today()}
-              className={`rounded-[var(--radius-sm)] px-2.5 py-1 text-[13px] font-medium transition-colors ${showingToday ? "text-muted" : "text-accent hover:bg-accent-soft"}`}
+              className={`rounded-[var(--radius-md)] px-2.5 py-1.5 text-[13px] font-medium transition-colors ${showingToday ? "text-muted" : "bg-accent-soft text-accent"}`}
             >
               Today
             </button>
-            <button onClick={() => api()?.next()} className="rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink" aria-label="Next">
-              <Icon name="right" size={17} />
+            <label className="relative flex items-center">
+              <select
+                value={calView}
+                onChange={(e) => api()?.changeView(e.target.value)}
+                className="appearance-none rounded-[var(--radius-md)] bg-sunken py-1.5 pl-2.5 pr-7 text-[13px] font-medium text-ink outline-none"
+                aria-label="Calendar view"
+              >
+                {PHONE_VIEWS.map((v) => (
+                  <option key={v.value} value={v.value}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+              <Icon name="down" size={13} className="pointer-events-none absolute right-2 text-muted" />
+            </label>
+            <button
+              onClick={() => setShowStrip(!showStrip)}
+              className={`-mr-1.5 flex items-center gap-1 rounded-[var(--radius-md)] px-2 py-1.5 text-[13px] font-medium ${
+                showStrip ? "bg-accent-soft text-accent" : "text-muted hover:bg-hover"
+              }`}
+              aria-pressed={showStrip}
+              aria-label="Tasks with no time yet"
+            >
+              <Icon name="tray" size={15} />
+              {unscheduledCount}
             </button>
+          </>
+        ) : (
+          <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center">
+              <button onClick={() => api()?.prev()} className="rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink" aria-label="Previous">
+                <Icon name="left" size={17} />
+              </button>
+              <button
+                onClick={() => api()?.today()}
+                className={`rounded-[var(--radius-sm)] px-2.5 py-1 text-[13px] font-medium transition-colors ${showingToday ? "text-muted" : "text-accent hover:bg-accent-soft"}`}
+              >
+                Today
+              </button>
+              <button onClick={() => api()?.next()} className="rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink" aria-label="Next">
+                <Icon name="right" size={17} />
+              </button>
+            </div>
+            <Segmented className="[&>button]:whitespace-nowrap" value={calView} onChange={(v) => api()?.changeView(v)} options={LAPTOP_VIEWS} />
           </div>
-          <Segmented
-            value={calView}
-            onChange={(v) => api()?.changeView(v)}
-            options={[
-              { value: "timeGridDay", label: "Day" },
-              { value: "timeGridWeek", label: "Week" },
-              { value: "dayGridMonth", label: "Month" },
-              { value: "listWeek", label: "Agenda" },
-            ]}
-          />
-          <div className="flex-1 md:hidden" />
-          <button
-            onClick={() => setShowStrip(!showStrip)}
-            className={`flex items-center gap-1.5 rounded-[var(--radius-md)] px-2.5 py-1.5 text-[13px] font-medium md:hidden ${
-              showStrip ? "bg-accent-soft text-accent" : "text-muted hover:bg-hover"
-            }`}
-            aria-pressed={showStrip}
-          >
-            <Icon name="tray" size={15} />
-            {unscheduledCount}
-          </button>
-        </div>
+        )}
       </header>
 
       {showStrip && (
@@ -203,12 +265,16 @@ export function CalendarView({
         </div>
       )}
 
-      <div className="min-h-0 min-w-0 flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))] pl-1 pr-2 md:pb-2 md:pl-3 md:pr-5">
+      <div onTouchStart={phone ? onTouchStart : undefined} onTouchEnd={phone ? onTouchEnd : undefined} className="min-h-0 min-w-0 flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))] pl-1 pr-2 md:pb-2 md:pl-3 md:pr-5">
         <FullCalendar
           ref={calRef}
           plugins={[timeGridPlugin, dayGridPlugin, listPlugin, interactionPlugin]}
           locale={enGbLocale}
           initialView={calView}
+          views={{
+            timeGrid3Day: { type: "timeGrid", duration: { days: 3 } },
+            timeGrid7Day: { type: "timeGrid", duration: { days: 7 } },
+          }}
           headerToolbar={false}
           height="100%"
           firstDay={1}
@@ -216,6 +282,11 @@ export function CalendarView({
           allDayText=""
           slotDuration="00:30:00"
           snapDuration="00:15:00"
+          slotEventOverlap={false}
+          eventMinHeight={phone ? 14 : 16}
+          allDaySlot={!phone || hasAllDay}
+          eventShortHeight={36}
+          nowIndicatorContent={renderNow}
           scrollTime={scrollTime}
           scrollTimeReset={false}
           slotLabelFormat={{ hour: "numeric", hour12: true, meridiem: "short" }}
@@ -262,10 +333,10 @@ function renderDayHeader(arg: DayHeaderContentArg) {
   }
   const today = ymd(arg.date) === todayYmd();
   return (
-    <span className="flex flex-col items-center gap-1">
-      <span className={`text-[11px] font-medium uppercase tracking-[0.06em] ${today ? "text-accent" : "text-muted"}`}>{weekday}</span>
+    <span className="flex flex-col items-center gap-0.5 md:gap-1">
+      <span className={`text-[10.5px] font-medium uppercase tracking-[0.06em] md:text-[11px] ${today ? "text-accent" : "text-muted"}`}>{weekday}</span>
       <span
-        className={`font-display flex h-8 w-8 items-center justify-center rounded-full text-[17px] font-semibold tabular-nums ${
+        className={`font-display flex h-6 w-6 items-center justify-center rounded-full text-[14px] font-semibold tabular-nums md:h-8 md:w-8 md:text-[17px] ${
           today ? "bg-accent text-accent-ink" : "text-ink"
         }`}
       >
@@ -285,14 +356,38 @@ function renderEvent(arg: EventContentArg) {
       </span>
     );
   }
+  const title = (
+    <>
+      {fixed && <Icon name="lock" size={10} className="mr-1 inline -translate-y-px opacity-70" />}
+      {arg.event.title}
+    </>
+  );
+  const timed = !arg.event.allDay && arg.event.start;
+  // Short blocks and month cells get one line: title, then the start time beside it.
+  const minutes = timed && arg.event.end ? (arg.event.end.getTime() - arg.event.start!.getTime()) / 60000 : 0;
+  if (!timed || arg.view.type === "dayGridMonth" || minutes < 40) {
+    return (
+      <div className="fc-ev fc-ev-line">
+        <span className="fc-ev-title">{title}</span>
+        {timed && <span className="fc-ev-time">{startTime(arg.event.start!)}</span>}
+      </div>
+    );
+  }
   return (
     <div className="fc-ev">
-      <div className="fc-ev-title">
-        {fixed && <Icon name="lock" size={10} className="mr-1 inline -translate-y-px opacity-80" />}
-        {arg.event.extendedProps.routine && <Icon name="repeat" size={10} className="mr-1 inline -translate-y-px opacity-60" />}
-        {arg.event.title}
-      </div>
-      {arg.timeText && !arg.event.allDay && <div className="fc-ev-time">{arg.timeText}</div>}
+      <div className="fc-ev-title">{title}</div>
+      <div className="fc-ev-time">{arg.timeText}</div>
     </div>
   );
+}
+
+function startTime(d: Date) {
+  const h = d.getHours() % 12 || 12;
+  const m = d.getMinutes();
+  return `${h}${m ? `:${String(m).padStart(2, "0")}` : ""}${d.getHours() < 12 ? "am" : "pm"}`;
+}
+
+// The time label on the left edge of the "now" line.
+function renderNow(arg: NowIndicatorContentArg) {
+  return arg.isAxis ? <span className="fc-now-time">{startTime(arg.date)}</span> : null;
 }
