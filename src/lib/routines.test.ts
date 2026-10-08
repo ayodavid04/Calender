@@ -122,3 +122,37 @@ describe("streak", () => {
     expect(streak(routine(), tasks, at("12:00"))).toBe(3);
   });
 });
+
+describe("locked routines and task blocks", () => {
+  it("makes locked routine slots fixed, at their time, with the routine's steps", () => {
+    const prep = routine({ id: "prep", title: "Trading prep", locked: true, ideal: "08:55", duration: 10, window: { start: "08:55", end: "09:05" }, checklist: ["News", "Levels"] });
+    const busy = newTaskFor("b", "Something", "2026-10-06", "08:30", 60, { kind: "fixed" });
+    const [first] = routineCopiesToAdd(state([prep], [busy]), NOW);
+    expect(first).toMatchObject({ kind: "fixed", time: "08:55", issue: null });
+    expect(first.checklist?.map((c) => c.text)).toEqual(["News", "Levels"]);
+  });
+
+  it("puts a found-a-time task inside its list's routine block first", () => {
+    const building = routine({ id: "build", title: "Travinyx building", listId: "trav", holdsTasks: true });
+    const block = newTaskFor("blk", "Travinyx building", "2026-10-06", "19:45", 60, { routineId: "build", occurrence: "2026-10-06", listId: "trav" });
+    const todo = newTaskFor("t", "Fix mobile menu", null, null, 30, { listId: "trav" });
+    const res = replan({ tasks: [block, todo], lists: [], settings: DEFAULT_SETTINGS, routines: [building], now: NOW, trigger: { type: "place", taskId: "t" } });
+    expect(res.moves).toEqual([expect.objectContaining({ taskId: "t", to: { day: "2026-10-06", time: "19:45" }, reason: "in its routine block" })]);
+  });
+
+  it("doesn't move a list's to-dos out of their own block when the block is placed", () => {
+    const building = routine({ id: "build", title: "Travinyx building", listId: "trav", holdsTasks: true });
+    const block = newTaskFor("blk", "Travinyx building", "2026-10-06", "19:45", 60, { routineId: "build", occurrence: "2026-10-06", listId: "trav" });
+    const todo = newTaskFor("t", "Fix mobile menu", "2026-10-06", "19:45", 30, { listId: "trav" });
+    const res = replan({ tasks: [block, todo], lists: [], settings: DEFAULT_SETTINGS, routines: [building], now: NOW, trigger: { type: "clash", taskId: "blk" } });
+    expect(res.moves).toEqual([]);
+  });
+});
+
+describe("adding routines part way through the day", () => {
+  it("doesn't create today's slot once its usual time has passed", () => {
+    const morning = routine({ id: "am", title: "Morning routine", ideal: "08:00", window: { start: "06:00", end: "23:30" }, duration: 40 });
+    const copies = routineCopiesToAdd(state([morning]), at("15:00"));
+    expect(copies[0].day).toBe("2026-10-07");
+  });
+});

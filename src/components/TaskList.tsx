@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { deleteMany, moveLater, setStatusMany, toggleDone, useAppState } from "@/lib/store";
-import { addDays, fmtDay, fmtDuration, fmtTime, toDate, todayYmd } from "@/lib/dates";
+import { addDays, fmtDay, fmtDuration, fmtTime, parseYmd, toDate, todayYmd } from "@/lib/dates";
 import { buildGroups, isOverdue, viewTitle } from "@/lib/views";
 import type { List, Task, ViewId } from "@/lib/types";
 import { Icon } from "./Icon";
@@ -89,6 +89,8 @@ export function TaskList({ view, onMenu, onPick }: { view: ViewId; onMenu: () =>
               ))}
             </div>
           )}
+          {(view === "today" || view === "next7") && <Countdowns today={today} />}
+
           {view !== "closed" && (
             <div className="mb-6">
               <QuickAdd key={view} defaults={defaultsFor(view, today)} />
@@ -269,5 +271,36 @@ function TaskRow({
       </div>
       <div className="pointer-events-none absolute bottom-0 left-[38px] right-1.5 h-px bg-line group-last:hidden" />
     </li>
+  );
+}
+
+/** Things you're counting down to, soonest first. */
+function Countdowns({ today }: { today: string }) {
+  const state = useAppState();
+  const ui = useUI();
+  const items = state.tasks
+    .filter((t) => t.countdown && t.status === "todo" && t.day && t.day >= today)
+    .sort((a, b) => (a.day! < b.day! ? -1 : 1));
+  if (!items.length) return null;
+  const daysTo = (day: string) => Math.round((parseYmd(day).getTime() - parseYmd(today).getTime()) / 86400000);
+  return (
+    <div className="thin-scroll -mx-1 mb-5 flex gap-2 overflow-x-auto px-1 pb-1">
+      {items.map((t) => {
+        const d = daysTo(t.day!);
+        return (
+          <button
+            key={t.id}
+            onClick={() => ui.openEdit(t.id)}
+            className="flex min-w-[150px] shrink-0 flex-col items-start rounded-[var(--radius-md)] border border-line bg-surface px-3.5 py-2.5 text-left transition-colors hover:border-line-strong"
+          >
+            <span className="font-display text-[22px] font-semibold leading-none tabular-nums text-ink">
+              {d === 0 ? "Today" : d}
+              {d > 0 && <span className="ml-1 text-[12px] font-medium text-muted">{d === 1 ? "day" : "days"}</span>}
+            </span>
+            <span className="mt-1.5 max-w-[180px] truncate text-[12.5px] text-ink-2">{t.title}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }

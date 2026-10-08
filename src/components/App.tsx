@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { saveSettings, syncRoutines, useAppState } from "@/lib/store";
+import { acknowledge, saveSettings, syncRoutines, useAppState } from "@/lib/store";
 import { cloudEnabled, initSync, useSync } from "@/lib/sync";
 import { registerServiceWorker } from "@/lib/push";
 import { toDate, todayYmd } from "@/lib/dates";
@@ -38,6 +38,11 @@ const ASK_WINDOW_MS = 12 * 60 * 60 * 1000;
 /** A tapped "Did you do it?" notification opens the app at /?checkin=<task id>. */
 function checkinFromUrl(url: string): string | null {
   return new URL(url, window.location.origin).searchParams.get("checkin");
+}
+
+/** A tapped constant reminder opens /?ack=<task id>: that means "got it", so the nagging stops. */
+function ackFromUrl(url: string): string | null {
+  return new URL(url, window.location.origin).searchParams.get("ack");
 }
 
 export default function App() {
@@ -85,8 +90,10 @@ function Planner() {
     if (tz && tz !== state.settings.timeZone) saveSettings({ timeZone: tz });
   }, [state.settings.timeZone]);
 
-  // Clear ?checkin= from the address bar once it's been read.
+  // Read ?ack= then clear the address bar.
   useEffect(() => {
+    const ack = ackFromUrl(window.location.href);
+    if (ack) acknowledge(ack);
     if (window.location.search) window.history.replaceState(null, "", "/");
   }, []);
 
@@ -95,6 +102,8 @@ function Planner() {
     if (!("serviceWorker" in navigator)) return;
     const onMessage = (e: MessageEvent) => {
       if (e.data?.type !== "open") return;
+      const ack = ackFromUrl(e.data.url);
+      if (ack) acknowledge(ack);
       const id = checkinFromUrl(e.data.url);
       if (id) setModal({ type: "checkin", id });
     };

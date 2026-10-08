@@ -8,6 +8,7 @@ import type { Priority, RoutineFreq } from "@/lib/types";
 import { Icon } from "./Icon";
 import { Field, Segmented, Sheet, ghostButton, inputClass, primaryButton, smallSelect } from "./Sheet";
 import { INBOX_COLOR, PRIORITY_COLORS, PRIORITY_NAMES, useNow, useUI } from "./ui";
+import { ReminderChips } from "./Settings";
 
 const DURATIONS = [15, 30, 45, 60, 90, 120, 180];
 const WEEK = [1, 2, 3, 4, 5, 6, 0];
@@ -77,6 +78,7 @@ export function RoutinesView({ onMenu }: { onMenu: () => void }) {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[14px] font-medium text-ink">
                         {r.title}
+                        {r.locked && <Icon name="lock" size={11} className="ml-1.5 inline -translate-y-px text-muted" />}
                         {!r.active && <span className="ml-2 text-[12px] font-normal text-muted">Paused</span>}
                       </span>
                       <span className="block truncate text-[12.5px] text-muted">{describeRoutine(r)}</span>
@@ -121,22 +123,48 @@ export function RoutineEditor({ routineId, onClose }: { routineId?: string; onCl
   const [ideal, setIdeal] = useState<string>(existing?.ideal ?? "18:00");
   const [priority, setPriority] = useState<Priority>(existing?.priority ?? 2);
   const [active, setActive] = useState(existing?.active ?? true);
+  const [locked, setLocked] = useState(existing?.locked ?? false);
+  const [steps, setSteps] = useState((existing?.checklist ?? []).join("\n"));
+  const [notes, setNotes] = useState(existing?.notes ?? "");
+  const [holdsTasks, setHoldsTasks] = useState(existing?.holdsTasks ?? false);
+  const [reminders, setReminders] = useState<number[] | null>(existing?.reminders ?? null);
 
   const freq: RoutineFreq = kind === "daily" ? { type: "daily" } : kind === "days" ? { type: "days", days } : { type: "perWeek", times };
-  const windowMins = (toMin(end) - toMin(start));
+  // A locked routine sits exactly at its time, so its window is just that slot.
+  const slotEnd = ideal ? fromMin(toMin(ideal) + duration) : end;
+  const winStart = locked && ideal ? ideal : start;
+  const winEnd = locked && ideal ? slotEnd : end;
+  const windowMins = toMin(winEnd) - toMin(winStart);
   const problem = !title.trim()
     ? "Give it a name"
-    : windowMins < duration
+    : locked && !ideal
+      ? "A locked routine needs a time"
+      : windowMins < duration
       ? `The window is shorter than ${fmtDuration(duration)}`
       : kind === "days" && !days.length
         ? "Pick at least one day"
-        : ideal && (toMin(ideal) < toMin(start) || toMin(ideal) + duration > toMin(end))
+        : !locked && ideal && (toMin(ideal) < toMin(start) || toMin(ideal) + duration > toMin(end))
           ? "The ideal time has to fit inside the window"
           : null;
 
   const save = () => {
     if (problem) return;
-    saveRoutine({ id: existing?.id, title: title.trim(), listId, duration, freq, window: { start, end }, ideal: ideal || null, priority, active });
+    saveRoutine({
+      id: existing?.id,
+      title: title.trim(),
+      listId,
+      duration,
+      freq,
+      window: { start: winStart, end: winEnd },
+      ideal: ideal || null,
+      priority,
+      active,
+      locked,
+      checklist: steps.split("\n").map((x) => x.trim()).filter(Boolean),
+      notes: notes.trim(),
+      holdsTasks,
+      reminders,
+    });
     onClose();
   };
 
@@ -186,6 +214,18 @@ export function RoutineEditor({ routineId, onClose }: { routineId?: string; onCl
 
         {!active && <p className="mb-4 rounded-[var(--radius-md)] bg-sunken px-3 py-2 text-[13px] text-ink-2">Paused. It won&apos;t go on the calendar until you resume it.</p>}
 
+        <Field label="Can it move?">
+          <Segmented
+            className="w-full"
+            value={locked ? "locked" : "flexible"}
+            onChange={(v) => setLocked(v === "locked")}
+            options={[
+              { value: "flexible", label: "Flexible, moves when needed" },
+              { value: "locked", label: <><Icon name="lock" size={12} /> Locked</> },
+            ]}
+          />
+        </Field>
+
         <Field label="How often">
           <Segmented
             className="w-full"
@@ -225,6 +265,7 @@ export function RoutineEditor({ routineId, onClose }: { routineId?: string; onCl
           )}
         </Field>
 
+        {!locked && (
         <Field label="Between" hint="It only ever goes inside this window, even when it has to move.">
           <div className="flex items-center gap-2">
             <input type="time" step={900} className={inputClass} value={start} onChange={(e) => e.target.value && setStart(e.target.value)} />
@@ -232,9 +273,10 @@ export function RoutineEditor({ routineId, onClose }: { routineId?: string; onCl
             <input type="time" step={900} className={inputClass} value={end} onChange={(e) => e.target.value && setEnd(e.target.value)} />
           </div>
         </Field>
+        )}
 
         <div className="grid grid-cols-2 gap-x-3">
-          <Field label="Ideally at">
+          <Field label={locked ? "At" : "Ideally at"}>
             <input type="time" step={900} className={inputClass} value={ideal} onChange={(e) => setIdeal(e.target.value)} />
           </Field>
           <Field label="How long">
@@ -244,11 +286,42 @@ export function RoutineEditor({ routineId, onClose }: { routineId?: string; onCl
           </Field>
         </div>
 
+        <Field label="Steps" hint="One per line. Each slot gets them as a checklist.">
+          <textarea
+            className={`${inputClass} min-h-[72px]`}
+            placeholder={"e.g.\nNews\nEconomic calendar\nMark levels"}
+            value={steps}
+            onChange={(e) => setSteps(e.target.value)}
+          />
+        </Field>
+
+        <Field label="Notes">
+          <textarea className={`${inputClass} min-h-[44px]`} placeholder="Anything to remember during it" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </Field>
+
+        <Field label="Remind me">
+          <ReminderChips value={reminders ?? state.settings.routineReminders} onChange={setReminders} />
+          {reminders && (
+            <button type="button" className="mt-2 text-[12px] text-muted underline decoration-line-strong underline-offset-2 hover:text-ink" onClick={() => setReminders(null)}>
+              Use my usual routine reminders
+            </button>
+          )}
+        </Field>
+
         <Field label="List">
           <select className={inputClass} value={listId ?? ""} onChange={(e) => setListId(e.target.value || null)}>
             <option value="">Inbox</option>
             {state.lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </select>
+          {listId && (
+            <label className="mt-2.5 flex items-start gap-2 text-[13px] text-ink-2">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--accent)]" checked={holdsTasks} onChange={(e) => setHoldsTasks(e.target.checked)} />
+              <span>
+                Use this time for my {state.lists.find((l) => l.id === listId)?.name} to-dos. They show inside the slot, and
+                &ldquo;Find a time&rdquo; puts them here first.
+              </span>
+            </label>
+          )}
         </Field>
 
         <Field label="Priority" hint="Decides what gives way when things clash.">
@@ -266,6 +339,11 @@ export function RoutineEditor({ routineId, onClose }: { routineId?: string; onCl
       </form>
     </Sheet>
   );
+}
+
+function fromMin(m: number) {
+  const c = Math.min(m, 1440);
+  return `${String(Math.floor(c / 60)).padStart(2, "0")}:${String(c % 60).padStart(2, "0")}`;
 }
 
 function toMin(t: string) {

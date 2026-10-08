@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { replan, type ReplanResult, type Trigger } from "./replan";
 import { todayYmd } from "./dates";
 import { routineCopiesToAdd, staleRoutineCopies } from "./routines";
+import type { RoutineDraft } from "./icsImport";
 import { DEFAULT_SETTINGS, type AppState, type Folder, type List, type Routine, type Settings, type Task } from "./types";
 
 // Always saved in this browser; when signed in, sync.ts also keeps it in Supabase.
@@ -239,7 +240,7 @@ function runReplan(trigger: Trigger): ReplanResult {
     ...s,
     tasks: s.tasks.map((t) => {
       const m = moved.get(t.id);
-      if (m) return { ...t, day: m.to.day, time: m.to.time, issue: null };
+      if (m) return { ...t, day: m.to.day, time: m.to.time, issue: null, ackAt: null };
       const u = stuck.get(t.id);
       if (u) return { ...t, issue: u.reason };
       return t;
@@ -269,6 +270,18 @@ export function placed(id: string) {
 /** "Didn't do it": move the task to the next free slot. */
 export function moveLater(id: string) {
   return runReplan({ type: "missed", taskId: id });
+}
+
+/** The user tapped a constant reminder: stop nagging. */
+export function acknowledge(id: string) {
+  const t = getState().tasks.find((x) => x.id === id);
+  if (t && !t.ackAt) updateTask(id, { ackAt: new Date().toISOString() });
+}
+
+export function toggleChecklistItem(taskId: string, itemId: string) {
+  const t = getState().tasks.find((x) => x.id === taskId);
+  if (!t?.checklist) return;
+  updateTask(taskId, { checklist: t.checklist.map((c) => (c.id === itemId ? { ...c, done: !c.done } : c)) });
 }
 
 /** "Find a time for me": the app picks the slot. */
@@ -323,6 +336,38 @@ export function saveRoutine(r: Omit<Routine, "id" | "createdAt"> & { id?: string
   syncRoutines();
   return routine;
 }
+
+/** Adds routines from a calendar file. Creates missing lists; skips ones already there (same name, days and time). */
+export function importRoutines(drafts: RoutineDraft[]): { added: number; skipped: number } {
+  const s = getState();
+  const lists = [...s.lists];
+  const listId = (name: string) => {
+    let l = lists.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (!l) {
+      l = { id: uid(), name, color: NEW_LIST_COLORS[lists.length % NEW_LIST_COLORS.length], folderId: null, order: lists.length };
+      lists.push(l);
+    }
+    return l.id;
+  };
+  const key = (r: { title: string; ideal: string | null; freq: Routine["freq"] }) => `${r.title}|${r.ideal}|${JSON.stringify(r.freq)}`;
+  const have = new Set((s.routines ?? []).map(key));
+  const now = new Date().toISOString();
+  const fresh: Routine[] = [];
+  let skipped = 0;
+  for (const { listName, ...d } of drafts) {
+    if (have.has(key(d))) {
+      skipped++;
+      continue;
+    }
+    have.add(key(d));
+    fresh.push({ ...d, id: uid(), createdAt: now, listId: listId(listName) });
+  }
+  commit({ ...s, lists, routines: [...(s.routines ?? []), ...fresh] });
+  syncRoutines();
+  return { added: fresh.length, skipped };
+}
+
+const NEW_LIST_COLORS = ["#8a5cc2", "#2f8f7a", "#c98219", "#3a8fb7"];
 
 export function deleteRoutine(id: string) {
   const s = getState();

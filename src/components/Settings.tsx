@@ -1,40 +1,78 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { saveSettings, useAppState } from "@/lib/store";
+import { importRoutines, saveSettings, useAppState } from "@/lib/store";
+import { parseIcs, routinesFromIcs, type RoutineDraft } from "@/lib/icsImport";
 import { cloudEnabled, signOut, useSync } from "@/lib/sync";
 import { enablePush, hasSubscription, isIOS, isStandalone, pushSupported, sendTestPush } from "@/lib/push";
 import type { Settings } from "@/lib/types";
 import { Field, Sheet, ghostButton, inputClass, outlineButton, primaryButton, smallSelect } from "./Sheet";
 
 export const REMINDER_CHOICES = [
+  { m: 1440, label: "1 day" },
+  { m: 120, label: "2 hours" },
   { m: 60, label: "1 hour" },
   { m: 30, label: "30 min" },
+  { m: 20, label: "20 min" },
   { m: 15, label: "15 min" },
+  { m: 10, label: "10 min" },
   { m: 5, label: "5 min" },
   { m: 0, label: "At start" },
 ];
 
+const label = (m: number) => REMINDER_CHOICES.find((c) => c.m === m)?.label ?? (m >= 60 && m % 60 === 0 ? `${m / 60}h` : `${m} min`);
+
+/** Pick any number of reminders before something starts, including your own number of minutes. */
 export function ReminderChips({ value, onChange }: { value: number[]; onChange: (v: number[]) => void }) {
+  const [custom, setCustom] = useState("");
+  const toggle = (m: number) => onChange(value.includes(m) ? value.filter((x) => x !== m) : [...value, m].sort((a, b) => b - a));
+  const addCustom = () => {
+    const n = Number(custom);
+    if (n > 0 && !value.includes(n)) onChange([...value, n].sort((a, b) => b - a));
+    setCustom("");
+  };
+  const extras = value.filter((m) => !REMINDER_CHOICES.some((c) => c.m === m));
   return (
-    <div className="flex flex-wrap gap-1.5">
-      {REMINDER_CHOICES.map(({ m, label }) => {
+    <div className="flex flex-wrap items-center gap-1.5">
+      {[...REMINDER_CHOICES.map((c) => c.m), ...extras].sort((a, b) => b - a).map((m) => {
         const on = value.includes(m);
         return (
           <button
             type="button"
             key={m}
             aria-pressed={on}
-            onClick={() => onChange(on ? value.filter((x) => x !== m) : [...value, m].sort((a, b) => b - a))}
+            onClick={() => toggle(m)}
             className={`rounded-full px-3 py-[5px] text-[13px] font-medium transition-colors ${on ? "bg-accent text-accent-ink" : "bg-sunken text-muted hover:text-ink"}`}
           >
-            {label}
+            {label(m)}
           </button>
         );
       })}
+      <span className="flex items-center gap-1 rounded-full bg-sunken pl-3 pr-1 text-[13px] text-muted">
+        <input
+          inputMode="numeric"
+          className="w-9 bg-transparent py-[5px] text-ink outline-none placeholder:text-muted"
+          placeholder="45"
+          value={custom}
+          onChange={(e) => setCustom(e.target.value.replace(/\D/g, ""))}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              addCustom();
+            }
+          }}
+          aria-label="Custom minutes before"
+        />
+        min
+        <button type="button" className="rounded-full px-2 py-[3px] font-medium text-accent hover:bg-accent-soft" onClick={addCustom}>
+          Add
+        </button>
+      </span>
     </div>
   );
 }
+
+const COUNTDOWN_CHOICES = [30, 14, 7, 3, 1, 0];
 
 export function SettingsEditor({ onClose }: { onClose: () => void }) {
   const state = useAppState();
@@ -58,20 +96,41 @@ export function SettingsEditor({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      <Field label="Normal working hours">
+      <ImportSection onDone={onClose} />
+
+      <Field label="Normal working hours" hint="When a task has to move or the app finds it a time, it stays inside these hours. A list can have its own hours instead.">
         <div className="flex items-center gap-2">
           <input type="time" step={900} className={inputClass} value={form.dayStart} onChange={(e) => e.target.value && set({ dayStart: e.target.value })} />
           <span className="text-[13px] text-muted">to</span>
           <input type="time" step={900} className={inputClass} value={form.dayEnd} onChange={(e) => e.target.value && set({ dayEnd: e.target.value })} />
         </div>
-        <p className="mt-2 text-[12px] leading-relaxed text-muted">
-          When something clashes or you miss a task, the app only moves it into these hours. A list can have its own hours instead.
-        </p>
       </Field>
 
-      <Field label="Remind me before timed tasks">
+      <h3 className="font-display mb-3 mt-7 text-[14px] font-semibold">Reminders</h3>
+      <Field label="Appointments">
+        <ReminderChips value={form.eventReminders} onChange={(eventReminders) => set({ eventReminders })} />
+      </Field>
+      <Field label="Tasks with a time">
         <ReminderChips value={form.reminders} onChange={(reminders) => set({ reminders })} />
-        <p className="mt-2 text-[12px] text-muted">You can change these for a single task in the task itself.</p>
+      </Field>
+      <Field label="Routines" hint="Any single task, event or routine can have its own instead.">
+        <ReminderChips value={form.routineReminders} onChange={(routineReminders) => set({ routineReminders })} />
+      </Field>
+
+      <Field
+        label="Constant reminders"
+        hint="For appointments and high priority, from the moment they start until you tap the notification. Turn it on or off for any single item in the item."
+      >
+        <div className="flex flex-wrap items-center gap-2 text-[13.5px] text-ink-2">
+          <span>Every</span>
+          <select className={smallSelect} value={form.nagEvery} onChange={(e) => set({ nagEvery: Number(e.target.value) })}>
+            {[2, 3, 5, 10, 15].map((n) => <option key={n} value={n}>{n} min</option>)}
+          </select>
+          <span>up to</span>
+          <select className={smallSelect} value={form.nagTimes} onChange={(e) => set({ nagTimes: Number(e.target.value) })}>
+            {[1, 3, 6, 10, 15].map((n) => <option key={n} value={n}>{n} times</option>)}
+          </select>
+        </div>
       </Field>
 
       <Field label="Did you do it?">
@@ -97,9 +156,78 @@ export function SettingsEditor({ onClose }: { onClose: () => void }) {
         )}
       </Field>
 
+      <Field label="Countdown alerts" hint="Sent at 9am for anything you're counting down to.">
+        <div className="flex flex-wrap gap-1.5">
+          {COUNTDOWN_CHOICES.map((d) => {
+            const on = form.countdownAlerts.includes(d);
+            return (
+              <button
+                type="button"
+                key={d}
+                aria-pressed={on}
+                onClick={() => set({ countdownAlerts: on ? form.countdownAlerts.filter((x) => x !== d) : [...form.countdownAlerts, d].sort((a, b) => b - a) })}
+                className={`rounded-full px-3 py-[5px] text-[13px] font-medium transition-colors ${on ? "bg-accent text-accent-ink" : "bg-sunken text-muted hover:text-ink"}`}
+              >
+                {d === 0 ? "On the day" : d === 1 ? "Day before" : `${d} days before`}
+              </button>
+            );
+          })}
+        </div>
+      </Field>
+
       <NotificationsSection />
       <AccountSection />
     </Sheet>
+  );
+}
+
+/** Bring routines in from a calendar file (.ics), e.g. one exported from Outlook or Google. */
+function ImportSection({ onDone }: { onDone: () => void }) {
+  const [preview, setPreview] = useState<{ drafts: RoutineDraft[]; locked: number; name: string } | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const read = async (file: File) => {
+    const { routines } = routinesFromIcs(parseIcs(await file.text()));
+    if (!routines.length) {
+      setMessage("No repeating blocks found in that file.");
+      return;
+    }
+    setMessage(null);
+    setPreview({ drafts: routines, locked: routines.filter((r) => r.locked).length, name: file.name });
+  };
+
+  return (
+    <Field label="Import routines from a calendar file">
+      {!preview ? (
+        <label className={`${outlineButton} cursor-pointer`}>
+          Choose .ics file
+          <input type="file" accept=".ics,text/calendar" className="hidden" onChange={(e) => e.target.files?.[0] && read(e.target.files[0])} />
+        </label>
+      ) : (
+        <div className="rounded-[var(--radius-md)] bg-sunken p-3 text-[13px] text-ink-2">
+          <p className="mb-2">
+            <b className="font-medium text-ink">{preview.drafts.length} routines</b> in {preview.name}. {preview.locked} are locked (sleep,
+            morning trading prep, cold calls). Breaks and meals give way to anything that needs the time.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className={primaryButton}
+              onClick={() => {
+                const { added, skipped } = importRoutines(preview.drafts);
+                setPreview(null);
+                setMessage(`Added ${added} routine${added === 1 ? "" : "s"}${skipped ? `, ${skipped} already there` : ""}. They're on your calendar for the next two weeks.`);
+                if (added) setTimeout(onDone, 1800);
+              }}
+            >
+              Import
+            </button>
+            <button type="button" className={ghostButton} onClick={() => setPreview(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
+      {message && <p className="mt-2 text-[13px] text-muted">{message}</p>}
+    </Field>
   );
 }
 

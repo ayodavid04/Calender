@@ -75,9 +75,13 @@ export function freeTimeOnDay(routine: Routine, day: string, tasks: Task[], now:
   return null;
 }
 
-/** Whether there's still time today to do it (its window hasn't closed). */
+/**
+ * Whether today's slot is still ahead: its usual time hasn't passed (and its window hasn't closed).
+ * Adding a routine at 3pm shouldn't create a morning slot that's already gone.
+ */
 const windowOpen = (routine: Routine, day: string, now: Date) =>
-  toDate(day, routine.window.end).getTime() - routine.duration * 60000 > now.getTime();
+  toDate(day, routine.window.end).getTime() - routine.duration * 60000 > now.getTime() &&
+  (!routine.ideal || toDate(day, routine.ideal).getTime() >= now.getTime());
 
 /** Same id on every device, so phone and laptop never both add the same copy. */
 export const copyId = (routineId: string, occurrence: string) => `r:${routineId}:${occurrence}`;
@@ -86,21 +90,24 @@ function makeCopy(routine: Routine, day: string, occurrence: string, time: strin
   return {
     id: copyId(routine.id, occurrence),
     title: routine.title,
-    notes: "",
     listId: routine.listId,
     tags: [],
+    notes: routine.notes ?? "",
     priority: routine.priority,
     day,
     time: time ?? routine.ideal ?? routine.window.start,
     duration: routine.duration,
     deadline: null,
-    kind: "flexible",
+    // A locked routine behaves like an appointment: it never moves.
+    kind: routine.locked ? "fixed" : "flexible",
     status: "todo",
     createdAt: new Date().toISOString(),
     closedAt: null,
-    issue: time ? null : "No free time in its window that day",
+    issue: time || routine.locked ? null : "No free time in its window that day",
     routineId: routine.id,
     occurrence,
+    reminders: routine.reminders ?? null,
+    checklist: (routine.checklist ?? []).map((text, i) => ({ id: `${i}`, text, done: false })),
   };
 }
 
@@ -125,7 +132,9 @@ export function routineCopiesToAdd(state: AppState, now: Date): Task[] {
     added.push(t);
   };
 
-  for (const r of state.routines ?? []) {
+  // Locked ones first, so flexible routines never take a locked one's slot.
+  const ordered = [...(state.routines ?? [])].sort((a, b) => Number(!!b.locked) - Number(!!a.locked));
+  for (const r of ordered) {
     if (!r.active) continue;
     const mine = working.filter((t) => t.routineId === r.id);
     const has = new Set(mine.map((t) => t.occurrence));
@@ -136,7 +145,7 @@ export function routineCopiesToAdd(state: AppState, now: Date): Task[] {
         if (days && !days.includes(parseYmd(day).getDay())) continue;
         if (has.has(day)) continue;
         if (day === today && !windowOpen(r, day, now)) continue;
-        add(makeCopy(r, day, day, freeTimeOnDay(r, day, working, now)));
+        add(makeCopy(r, day, day, r.locked ? r.ideal ?? r.window.start : freeTimeOnDay(r, day, working, now)));
       }
       continue;
     }

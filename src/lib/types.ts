@@ -27,6 +27,20 @@ export interface Task {
   routineId?: string | null;
   /** Which repeat this copy is: the day ("2026-10-07") or week and number ("2026-10-05#1"). */
   occurrence?: string | null;
+  /** Steps to tick off inside the task (a routine's copies get the routine's steps). */
+  checklist?: ChecklistItem[];
+  /** Keep reminding until tapped. null/undefined = on for events and high priority. */
+  nag?: boolean | null;
+  /** When the user tapped a reminder ("got it"), so the nagging stops. */
+  ackAt?: string | null;
+  /** Show a "N days to go" countdown for this. */
+  countdown?: boolean;
+}
+
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
 }
 
 export type RoutineFreq =
@@ -47,6 +61,15 @@ export interface Routine {
   priority: Priority;
   active: boolean;
   createdAt: string;
+  /** Locked routines never move, like an appointment. */
+  locked?: boolean;
+  /** Steps copied onto each slot, e.g. Trading prep: news, levels, bias. */
+  checklist?: string[];
+  notes?: string;
+  /** Minutes before each slot to remind. null/undefined = the routine default in settings. */
+  reminders?: number[] | null;
+  /** The slot is time for this list's to-dos: they show inside it and "Find a time" prefers it. */
+  holdsTasks?: boolean;
 }
 
 export interface Hours {
@@ -70,6 +93,14 @@ export interface Settings {
   dayEnd: string; // "HH:mm"
   /** Minutes before a timed task to send a reminder. 0 = when it starts. */
   reminders: number[];
+  /** Same, for routine slots and for events (appointments). */
+  routineReminders: number[];
+  eventReminders: number[];
+  /** Constant reminders: from the start, every `nagEvery` minutes, up to `nagTimes`, until tapped. */
+  nagEvery: number;
+  nagTimes: number;
+  /** Countdown alerts this many days before (sent at 9am). */
+  countdownAlerts: number[];
   /** Ask "Did you do it?" when a flexible task's time ends. */
   askAfter: boolean;
   /** How many times to ask again if there's no answer, and how far apart. */
@@ -83,6 +114,11 @@ export const DEFAULT_SETTINGS: Settings = {
   dayStart: "09:00",
   dayEnd: "21:00",
   reminders: [60, 30, 15, 5],
+  routineReminders: [5],
+  eventReminders: [1440, 60, 20, 5],
+  nagEvery: 5,
+  nagTimes: 6,
+  countdownAlerts: [7, 1, 0],
   askAfter: true,
   followUps: 3,
   followUpEvery: 15,

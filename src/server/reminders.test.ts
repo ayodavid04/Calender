@@ -48,7 +48,7 @@ describe("dueNotifications", () => {
     const doctor = newTaskFor("doc", "Doctor", "2026-10-06", "14:00", 60, { kind: "fixed" });
     const done = newTaskFor("done", "Gym", "2026-10-06", "14:00", 60, { status: "done" });
     expect(dueNotifications(state([doctor, done]), london("2026-10-06T15:00"))).toEqual([]);
-    expect(dueNotifications(state([doctor]), london("2026-10-06T13:55")).map((n) => n.title)).toEqual(["Doctor in 5 min"]);
+    expect(dueNotifications(state([doctor]), london("2026-10-06T13:55")).map((n) => n.title)).toEqual(["Doctor in 5 min. Time to get ready."]);
   });
 
   it("uses a task's own reminder times when it has them", () => {
@@ -68,5 +68,47 @@ describe("dueNotifications", () => {
     const a = dueNotifications(state([calls]), london("2026-10-06T13:45"))[0].key;
     const b = dueNotifications(state([moved]), london("2026-10-06T14:45"))[0].key;
     expect(a).not.toBe(b);
+  });
+
+  describe("appointments, routines and constant reminders", () => {
+    const doctor = newTaskFor("doc", "Doctor", "2026-10-06", "14:00", 30, { kind: "fixed" });
+    const titles = (tasks: Task[], time: string, day = "2026-10-06") =>
+      dueNotifications(state(tasks), london(`${day}T${time}`)).map((n) => n.title);
+
+    it("gives appointments their own reminders: a day, an hour and 20 minutes before", () => {
+      expect(titles([doctor], "14:00", "2026-10-05")).toEqual(["Doctor tomorrow at 2pm"]);
+      expect(titles([doctor], "13:00")).toEqual(["Doctor in 1 hour"]);
+      expect(titles([doctor], "13:40")).toEqual(["Doctor in 20 min. Time to get ready."]);
+    });
+
+    it("keeps reminding an appointment every 5 minutes from the start until tapped", () => {
+      expect(titles([doctor], "14:00")).toEqual(["Doctor now"]);
+      expect(titles([doctor], "14:10")).toEqual(["Still on: Doctor"]);
+      expect(titles([{ ...doctor, ackAt: "2026-10-06T13:01:00Z" }], "14:10")).toEqual([]);
+      expect(titles([doctor], "14:30")).toEqual([]); // 6 times max
+    });
+
+    it("nags high priority tasks, and lets any item switch it on or off", () => {
+      const urgent = newTaskFor("u", "Send proposal", "2026-10-06", "10:00", 60, { priority: 3 });
+      expect(titles([urgent], "10:05")).toEqual(["Still on: Send proposal"]);
+      expect(titles([{ ...urgent, nag: false }], "10:05")).toEqual([]);
+      expect(titles([{ ...doctor, nag: false }], "14:05")).toEqual([]);
+    });
+
+    it("gives routine slots one ping 5 minutes before and asks once afterwards", () => {
+      const gym = newTaskFor("g", "Gym", "2026-10-06", "18:00", 60, { routineId: "gym", occurrence: "2026-10-06" });
+      expect(titles([gym], "17:00")).toEqual([]);
+      expect(titles([gym], "17:55")).toEqual(["Gym in 5 min"]);
+      expect(titles([gym], "19:00")).toEqual(["Did you do Gym?"]);
+      expect(titles([gym], "19:15")).toEqual([]);
+    });
+
+    it("sends countdown alerts at 9am a week before, the day before and on the day", () => {
+      const trip = newTaskFor("trip", "Trip to Dublin", "2026-10-20", null, 30, { countdown: true });
+      expect(titles([trip], "09:00", "2026-10-13")).toEqual(["7 days to Trip to Dublin"]);
+      expect(titles([trip], "09:00", "2026-10-19")).toEqual(["Tomorrow: Trip to Dublin"]);
+      expect(titles([trip], "09:00", "2026-10-20")).toEqual(["Today: Trip to Dublin"]);
+      expect(titles([trip], "09:00", "2026-10-15")).toEqual([]);
+    });
   });
 });

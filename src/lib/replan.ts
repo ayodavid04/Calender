@@ -78,6 +78,11 @@ export function replan({ tasks, lists, settings, routines = [], now, trigger }: 
   const moves = new Map<string, Move>();
   const unplaced: Unplaced[] = [];
 
+  // A routine slot that "holds tasks" is time for its list's to-dos, so those can sit inside it.
+  const holds = new Set(routines.filter((r) => r.holdsTasks).map((r) => r.id));
+  const containerFor = (block: Task, t: Task) =>
+    !t.routineId && t.listId !== null && !!block.routineId && holds.has(block.routineId) && block.listId === t.listId;
+
   if (trigger.type === "clash") {
     const cause = byId.get(trigger.taskId);
     if (!cause || !isTimed(cause)) return { moves: [], unplaced: [] };
@@ -85,6 +90,7 @@ export function replan({ tasks, lists, settings, routines = [], now, trigger }: 
     const causeSpan = spanOf(cause);
     for (const t of byId.values()) {
       if (t.id === cause.id || !isTimed(t) || t.kind !== "flexible") continue;
+      if (containerFor(cause, t) || containerFor(t, cause)) continue; // a to-do inside its own block is fine
       const s = spanOf(t);
       if (!overlaps(s, causeSpan) || s.end <= now.getTime()) continue; // leave the past alone
       queue.push({ id: t.id, reason: `because of ${cause.title}`, from: Math.max(nowMs, s.start) });
@@ -115,17 +121,28 @@ export function replan({ tasks, lists, settings, routines = [], now, trigger }: 
     return end > start ? { start, end } : null;
   };
 
-  const blockers = (slot: Span, self: string) => {
+  const blockers = (slot: Span, self: Task) => {
     const out: Task[] = [];
     for (const t of byId.values()) {
-      if (t.id === self || floating.has(t.id) || !isTimed(t)) continue;
+      if (t.id === self.id || floating.has(t.id) || !isTimed(t)) continue;
+      if (containerFor(t, self)) continue;
       if (overlaps(spanOf(t), slot)) out.push(t);
     }
     return out;
   };
 
+  /** Slots of routine blocks that hold this task's list. */
+  const blocksFor = (t: Task) =>
+    [...byId.values()].filter((b) => isTimed(b) && containerFor(b, t) && !floating.has(b.id)).map(spanOf);
+
   /** Earliest slot from `from` where `accept` says yes to the tasks in the way. */
-  const findSlot = (t: Task, from: number, limit: number | null, accept: (inWay: Task[]) => boolean) => {
+  const findSlot = (
+    t: Task,
+    from: number,
+    limit: number | null,
+    accept: (inWay: Task[]) => boolean,
+    where: (slot: Span) => boolean = () => true,
+  ) => {
     const length = t.duration * 60000;
     let day = ymd(new Date(from));
     for (let i = 0; i < HORIZON_DAYS; i++, day = addDays(day, 1)) {
@@ -134,7 +151,8 @@ export function replan({ tasks, lists, settings, routines = [], now, trigger }: 
       for (let start = roundUp(Math.max(w.start, from)); start + length <= w.end; start += STEP) {
         const slot = { start, end: start + length };
         if (limit !== null && slot.end > limit) return null;
-        const inWay = blockers(slot, t.id);
+        if (!where(slot)) continue;
+        const inWay = blockers(slot, t);
         if (accept(inWay)) return { slot, inWay };
       }
     }
@@ -182,6 +200,15 @@ export function replan({ tasks, lists, settings, routines = [], now, trigger }: 
       limit = limit === null ? end : Math.min(limit, end);
     }
 
+    // "Find a time" tries the task's own routine blocks first (e.g. a Travinyx to-do in Travinyx building).
+    const blocks = trigger.type === "place" && id === trigger.taskId ? blocksFor(t) : [];
+    if (blocks.length) {
+      const inBlock = findSlot(t, from, limit, (inWay) => inWay.length === 0, (slot) => blocks.some((b) => b.start <= slot.start && slot.end <= b.end));
+      if (inBlock) {
+        place(t, inBlock.slot, "in its routine block");
+        continue;
+      }
+    }
     const free = findSlot(t, from, limit, (inWay) => inWay.length === 0);
     // Earliest slot that's either free or only holds less important flexible tasks.
     const room = findSlot(t, from, limit, (inWay) =>

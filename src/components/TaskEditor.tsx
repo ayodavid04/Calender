@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { addTask, deleteTask, findTime, moveLater, newTask, placed, setStatus, updateTask, useAppState } from "@/lib/store";
+import { addTask, deleteTask, findTime, moveLater, newTask, placed, setStatus, toggleDone, updateTask, useAppState, uid } from "@/lib/store";
 import { addMinutes, fmtDuration, fmtTime, toDate, todayYmd } from "@/lib/dates";
-import type { Priority, Task } from "@/lib/types";
+import type { ChecklistItem, Priority, Task } from "@/lib/types";
 import { Field, Segmented, Sheet, ghostButton, inputClass, outlineButton, primaryButton } from "./Sheet";
 import { Icon } from "./Icon";
 import { ReminderChips } from "./Settings";
@@ -48,6 +48,8 @@ export function TaskEditor({ taskId, draft, onClose }: { taskId?: string; draft?
     const time = mode === "pick" ? form.time : null;
     const day = mode === "auto" ? null : time && !form.day ? todayYmd() : form.day;
     const final: Task = { ...form, title, tags, day, time: day ? time : null };
+    // A new time means its constant reminders should start again.
+    if (existing && (existing.day !== final.day || existing.time !== final.time)) final.ackAt = null;
     if (existing) updateTask(existing.id, final);
     else addTask(final);
 
@@ -184,6 +186,10 @@ export function TaskEditor({ taskId, draft, onClose }: { taskId?: string; draft?
           onChange={(e) => set({ notes: e.target.value })}
         />
 
+        {!isEvent && <Checklist items={form.checklist ?? []} onChange={(checklist) => set({ checklist })} />}
+
+        {routine?.holdsTasks && routine.listId && <BlockTodos listId={routine.listId} />}
+
         {timedFlexible && (
           <button
             type="button"
@@ -275,13 +281,32 @@ export function TaskEditor({ taskId, draft, onClose }: { taskId?: string; draft?
 
         {mode !== "none" && (
           <Field label="Remind me">
-            <ReminderChips value={form.reminders ?? state.settings.reminders} onChange={(reminders) => set({ reminders })} />
+            <ReminderChips
+              value={form.reminders ?? (routine ? state.settings.routineReminders : isEvent ? state.settings.eventReminders : state.settings.reminders)}
+              onChange={(reminders) => set({ reminders })}
+            />
             {form.reminders && (
               <button type="button" className="mt-2 text-[12px] text-muted underline decoration-line-strong underline-offset-2 hover:text-ink" onClick={() => set({ reminders: null })}>
                 Use my usual reminders
               </button>
             )}
+            <label className="mt-3 flex items-center gap-2 text-[13px] text-ink-2">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-[var(--accent)]"
+                checked={form.nag ?? ((isEvent && !routine) || form.priority === 3)}
+                onChange={(e) => set({ nag: e.target.checked })}
+              />
+              Keep reminding me from the start until I tap it
+            </label>
           </Field>
+        )}
+
+        {(form.day || isEvent) && !routine && (
+          <label className="mb-5 flex items-center gap-2 text-[13px] text-ink-2">
+            <input type="checkbox" className="h-4 w-4 accent-[var(--accent)]" checked={!!form.countdown} onChange={(e) => set({ countdown: e.target.checked })} />
+            Count down to it (shows on Today, with alerts before)
+          </label>
         )}
 
         {!routine && (
@@ -342,5 +367,98 @@ function EventTimes({ form, set }: { form: Task; set: (p: Partial<Task>) => void
         <Icon name="lock" size={11} /> Events stay put. Flexible tasks and routines move around them.
       </p>
     </>
+  );
+}
+
+/** Steps to tick off inside a task. */
+function Checklist({ items, onChange }: { items: ChecklistItem[]; onChange: (items: ChecklistItem[]) => void }) {
+  const [text, setText] = useState("");
+  const add = () => {
+    if (!text.trim()) return;
+    onChange([...items, { id: uid(), text: text.trim(), done: false }]);
+    setText("");
+  };
+  const done = items.filter((i) => i.done).length;
+  return (
+    <div className="mb-5">
+      {items.length > 0 && (
+        <div className="mb-1.5 flex items-center gap-2 text-[12px] font-medium text-muted">
+          Steps <span className="tabular-nums">{done}/{items.length}</span>
+          <span className="h-1 flex-1 overflow-hidden rounded-full bg-sunken">
+            <span className="block h-full rounded-full bg-accent transition-all duration-500" style={{ width: `${(done / items.length) * 100}%` }} />
+          </span>
+        </div>
+      )}
+      <ul>
+        {items.map((item) => (
+          <li key={item.id} className="group flex items-center gap-2.5 py-1">
+            <button
+              type="button"
+              onClick={() => onChange(items.map((i) => (i.id === item.id ? { ...i, done: !i.done } : i)))}
+              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors ${item.done ? "border-accent bg-accent text-accent-ink" : "border-line-strong"}`}
+              aria-label={item.done ? "Not done" : "Done"}
+            >
+              {item.done && <Icon name="check" size={10} />}
+            </button>
+            <span className={`flex-1 text-[13.5px] ${item.done ? "text-muted line-through decoration-line-strong" : "text-ink"}`}>{item.text}</span>
+            <button
+              type="button"
+              onClick={() => onChange(items.filter((i) => i.id !== item.id))}
+              className="p-0.5 text-muted opacity-0 hover:text-ink group-hover:opacity-100"
+              aria-label={`Remove ${item.text}`}
+            >
+              <Icon name="x" size={13} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="flex items-center gap-2.5 py-1">
+        <Icon name="plus" size={15} className="shrink-0 text-muted" />
+        <input
+          className="flex-1 bg-transparent text-[13.5px] text-ink outline-none placeholder:text-muted"
+          placeholder="Add a step"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              add();
+            }
+          }}
+          onBlur={add}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** Inside a block like "Travinyx building": that list's open to-dos, to tick off during it. */
+function BlockTodos({ listId }: { listId: string }) {
+  const state = useAppState();
+  const list = state.lists.find((l) => l.id === listId);
+  const todos = state.tasks
+    .filter((t) => t.listId === listId && !t.routineId && t.kind === "flexible" && t.status === "todo")
+    .sort((a, b) => b.priority - a.priority || ((a.deadline ?? "9999") < (b.deadline ?? "9999") ? -1 : 1))
+    .slice(0, 8);
+  return (
+    <div className="mb-5 rounded-[var(--radius-md)] bg-sunken px-3 py-2.5">
+      <div className="mb-1 text-[12px] font-medium text-muted">Your {list?.name} to-dos for this block</div>
+      {todos.length === 0 && <p className="py-1 text-[13px] text-muted">Nothing waiting. Add {list?.name} tasks and they show up here.</p>}
+      <ul>
+        {todos.map((t) => (
+          <li key={t.id} className="flex items-center gap-2.5 py-1">
+            <button
+              type="button"
+              onClick={() => toggleDone(t.id)}
+              className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border-[1.5px]"
+              style={{ borderColor: PRIORITY_COLORS[t.priority] }}
+              aria-label={`Mark ${t.title} done`}
+            />
+            <span className="flex-1 truncate text-[13.5px] text-ink">{t.title}</span>
+            {t.deadline && <span className="text-[12px] text-muted">Due {t.deadline.slice(5).split("-").reverse().join("/")}</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

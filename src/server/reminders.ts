@@ -1,5 +1,5 @@
-import { addMinutes, fmtTime } from "../lib/dates";
-import { DEFAULT_SETTINGS, type AppState } from "../lib/types";
+import { addDays, addMinutes, fmtTime } from "../lib/dates";
+import { DEFAULT_SETTINGS, type AppState, type Task } from "../lib/types";
 
 export interface DueNotification {
   /** Unique per reminder, so the same one is never sent twice. Moving a task gives new keys. */
@@ -39,12 +39,21 @@ export function localToUtc(day: string, time: string, tz: string): number {
   return utc;
 }
 
-const minutesLabel = (m: number) => (m === 60 ? "1 hour" : m % 60 === 0 ? `${m / 60} hours` : `${m} min`);
+const minutesLabel = (m: number) =>
+  m >= 1440 && m % 1440 === 0 ? (m === 1440 ? "1 day" : `${m / 1440} days`) : m === 60 ? "1 hour" : m % 60 === 0 ? `${m / 60} hours` : `${m} min`;
+
+/** An appointment: fixed and not part of a routine. */
+export const isEvent = (t: Task) => t.kind === "fixed" && !t.routineId;
+
+/** Constant reminders: on for appointments and high priority unless the item says otherwise. */
+export const nags = (t: Task) => t.nag ?? (isEvent(t) || t.priority === 3);
 
 /**
- * Everything that should have been sent between `now - lookbackMs` and `now`.
- * Reminders before each timed task, then "Did you do it?" when a flexible task ends,
- * asked again a few times if there's no answer.
+ * Everything that should have been sent between `now - lookbackMs` and `now`:
+ *  - reminders before each timed item (different defaults for tasks, routine slots and appointments)
+ *  - constant reminders from the start, every few minutes, until tapped
+ *  - "Did you do it?" when a flexible task ends (routine slots are asked once, no follow-ups)
+ *  - countdown alerts at 9am, a set number of days before
  */
 export function dueNotifications(state: AppState, now: number, lookbackMs = 3 * 60000): DueNotification[] {
   const settings = { ...DEFAULT_SETTINGS, ...state.settings };
@@ -53,26 +62,63 @@ export function dueNotifications(state: AppState, now: number, lookbackMs = 3 * 
   const inWindow = (at: number) => at <= now && at > now - lookbackMs;
 
   for (const t of state.tasks) {
-    if (t.status !== "todo" || !t.day || !t.time) continue;
+    if (t.status !== "todo") continue;
+
+    if (t.countdown && t.day) {
+      for (const d of settings.countdownAlerts) {
+        const at = localToUtc(addDays(t.day, -d), "09:00", tz);
+        if (!inWindow(at)) continue;
+        out.push({
+          key: `${t.id}:countdown${d}:${t.day}`,
+          title: d === 0 ? `Today: ${t.title}` : d === 1 ? `Tomorrow: ${t.title}` : `${d} days to ${t.title}`,
+          body: t.time ? `${fmtTime(t.time)}` : "Countdown",
+          url: "/",
+          tag: `${t.id}:countdown`,
+        });
+      }
+    }
+
+    if (!t.day || !t.time) continue;
     const start = localToUtc(t.day, t.time, tz);
     const end = start + t.duration * 60000;
     const list = state.lists.find((l) => l.id === t.listId);
     const when = `${fmtTime(t.time)} to ${fmtTime(addMinutes(t.time, t.duration))}${list ? ` · ${list.name}` : ""}`;
+    const event = isEvent(t);
+    const nagging = nags(t) && !t.ackAt;
+    const offsets = t.reminders ?? (t.routineId ? settings.routineReminders : event ? settings.eventReminders : settings.reminders);
 
-    for (const m of t.reminders ?? settings.reminders) {
+    for (const m of offsets) {
+      if (m === 0 && nagging) continue; // the first constant reminder covers "starts now"
       const at = start - m * 60000;
       if (!inWindow(at)) continue;
-      out.push({
-        key: `${t.id}:before${m}:${start}`,
-        title: m === 0 ? `${t.title} starts now` : `${t.title} in ${minutesLabel(m)}`,
-        body: when,
-        url: "/",
-        tag: t.id,
-      });
+      const title =
+        m === 0
+          ? `${t.title} starts now`
+          : m >= 1440
+            ? `${t.title} ${m === 1440 ? "tomorrow" : `in ${minutesLabel(m)}`} at ${fmtTime(t.time)}`
+            : event && m <= 30
+              ? `${t.title} in ${minutesLabel(m)}. Time to get ready.`
+              : `${t.title} in ${minutesLabel(m)}`;
+      out.push({ key: `${t.id}:before${m}:${start}`, title, body: when, url: "/", tag: t.id });
+    }
+
+    if (nagging) {
+      for (let k = 0; k < settings.nagTimes; k++) {
+        const at = start + k * settings.nagEvery * 60000;
+        if (!inWindow(at)) continue;
+        out.push({
+          key: `${t.id}:nag${k}:${start}`,
+          title: k === 0 ? `${t.title} now` : `Still on: ${t.title}`,
+          body: `${when}. Tap to say you've got it.`,
+          url: `/?ack=${encodeURIComponent(t.id)}`,
+          tag: t.id,
+        });
+      }
     }
 
     if (t.kind === "flexible" && settings.askAfter) {
-      for (let n = 0; n <= settings.followUps; n++) {
+      const followUps = t.routineId ? 0 : settings.followUps;
+      for (let n = 0; n <= followUps; n++) {
         const at = end + n * settings.followUpEvery * 60000;
         if (!inWindow(at)) continue;
         out.push({
@@ -87,4 +133,3 @@ export function dueNotifications(state: AppState, now: number, lookbackMs = 3 * 
   }
   return out;
 }
-
