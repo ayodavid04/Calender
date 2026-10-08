@@ -36,7 +36,7 @@ export function MatrixView({ onMenu }: { onMenu: () => void }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex w-full items-center gap-2.5 px-4 pb-3 pt-[max(0.9rem,env(safe-area-inset-top))] md:px-8 md:pb-4 md:pt-7">
-        <button onClick={onMenu} className="-ml-1.5 rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink md:hidden" aria-label="Lists">
+        <button onClick={onMenu} className="order-last -mr-1.5 rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink md:hidden" aria-label="Lists">
           <Icon name="menu" />
         </button>
         <h1 className="font-display min-w-0 flex-1 truncate text-[22px] font-semibold leading-none md:text-[26px]">Priorities</h1>

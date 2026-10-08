@@ -31,6 +31,8 @@ export interface Task {
   checklist?: ChecklistItem[];
   /** Keep reminding until tapped. null/undefined = on for events and high priority. */
   nag?: boolean | null;
+  /** Pomodoro sessions spent on it: the day and how many minutes. */
+  focus?: { day: string; minutes: number }[];
   /** Eisenhower override: true/false pins it as urgent or not. null/undefined = worked out from its date. */
   urgent?: boolean | null;
   /** When the user tapped a reminder ("got it"), so the nagging stops. */
@@ -110,6 +112,9 @@ export interface Settings {
   followUpEvery: number; // minutes
   /** Where the user is, so the reminder server knows what "3pm" means. */
   timeZone: string;
+  /** Pomodoro lengths, in minutes. */
+  focusMinutes: number;
+  breakMinutes: number;
   /** Lets the phone widget read and add to this account. Made in Settings, never shown in the app. */
   widgetKey?: string | null;
 }
@@ -127,6 +132,8 @@ export const DEFAULT_SETTINGS: Settings = {
   followUps: 3,
   followUpEvery: 15,
   timeZone: "Europe/London",
+  focusMinutes: 25,
+  breakMinutes: 5,
 };
 
 export interface Folder {
@@ -149,4 +156,4 @@ export interface AppState {
 }
 
 export type SmartView = "today" | "tomorrow" | "next7" | "overdue" | "inbox" | "closed";
-export type ViewId = SmartView | `list:${string}`;
+export type ViewId = SmartView | `list:${string}` | `tag:${string}`;

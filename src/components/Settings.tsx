@@ -109,6 +109,19 @@ export function SettingsEditor({ onClose }: { onClose: () => void }) {
         </div>
       </Field>
 
+      <Field label="Focus timer">
+        <div className="flex flex-wrap items-center gap-2 text-[13.5px] text-ink-2">
+          <select className={smallSelect} value={form.focusMinutes} onChange={(e) => set({ focusMinutes: Number(e.target.value) })} aria-label="Focus length">
+            {[15, 20, 25, 30, 45, 50, 60, 90].map((n) => <option key={n} value={n}>{n} min</option>)}
+          </select>
+          <span>focus, then</span>
+          <select className={smallSelect} value={form.breakMinutes} onChange={(e) => set({ breakMinutes: Number(e.target.value) })} aria-label="Break length">
+            {[3, 5, 10, 15, 20].map((n) => <option key={n} value={n}>{n} min</option>)}
+          </select>
+          <span>break</span>
+        </div>
+      </Field>
+
       <h3 className="font-display mb-3 mt-7 text-[14px] font-semibold">Reminders</h3>
       <Field label="Appointments">
         <ReminderChips value={form.eventReminders} onChange={(eventReminders) => set({ eventReminders })} />

@@ -195,6 +195,13 @@ button:disabled {
   }
 }
 
+@keyframes drawer-in-right {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
 .anim-sheet {
   animation: sheet-in 0.42s var(--ease) both;
 }
@@ -207,10 +214,16 @@ button:disabled {
   animation: drawer-in 0.38s var(--ease) both;
 }
 
+/* The phone menu opens from the right, under the right thumb. */
+.anim-drawer-right {
+  animation: drawer-in-right 0.38s var(--ease) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .anim-sheet,
   .anim-fade,
-  .anim-drawer {
+  .anim-drawer,
+  .anim-drawer-right {
     animation: none;
   }
 }

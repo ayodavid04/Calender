@@ -13,6 +13,7 @@ function defaultsFor(view: ViewId, today: string): Draft {
   if (view === "today") return { day: today };
   if (view === "tomorrow") return { day: addDays(today, 1) };
   if (view.startsWith("list:")) return { listId: view.slice(5) };
+  if (view.startsWith("tag:")) return { tags: [view.slice(4)] };
   return {};
 }
 
@@ -48,7 +49,7 @@ export function TaskList({ view, onMenu, onPick }: { view: ViewId; onMenu: () =>
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <header className="mx-auto flex w-full max-w-[840px] items-center gap-2.5 px-4 pb-3 pt-[max(0.9rem,env(safe-area-inset-top))] md:px-10 md:pb-4 md:pt-7">
-        <button onClick={onMenu} className="-ml-1.5 rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink md:hidden" aria-label="Lists">
+        <button onClick={onMenu} className="order-last -mr-1.5 rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink md:hidden" aria-label="Lists">
           <Icon name="menu" />
         </button>
         <h1 className="font-display min-w-0 flex-1 truncate text-[22px] font-semibold leading-none md:text-[26px]">

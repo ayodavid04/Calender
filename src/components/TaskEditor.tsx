@@ -5,6 +5,7 @@ import { addTask, deleteTask, findTime, moveLater, newTask, placed, setStatus, t
 import { addMinutes, fmtDuration, fmtTime, toDate, todayYmd } from "@/lib/dates";
 import type { ChecklistItem, Priority, Task } from "@/lib/types";
 import { Field, Segmented, Sheet, ghostButton, inputClass, outlineButton, primaryButton } from "./Sheet";
+import { startFocus } from "./Focus";
 import { Icon } from "./Icon";
 import { ReminderChips } from "./Settings";
 import { PRIORITY_COLORS, PRIORITY_NAMES, useNow, useUI, type Draft } from "./ui";
@@ -189,6 +190,17 @@ export function TaskEditor({ taskId, draft, onClose }: { taskId?: string; draft?
         {!isEvent && <Checklist items={form.checklist ?? []} onChange={(checklist) => set({ checklist })} />}
 
         {routine?.holdsTasks && routine.listId && <BlockTodos listId={routine.listId} />}
+
+        {existing?.status === "todo" && !isEvent && (
+          <button
+            type="button"
+            onClick={() => { startFocus(existing); onClose(); }}
+            className="mb-2 flex w-full items-center justify-center gap-2 rounded-[var(--radius-md)] bg-sunken px-3 py-2 text-[13px] font-medium text-ink-2 transition-colors hover:text-ink"
+          >
+            <Icon name="flame" size={15} />
+            Focus on this ({state.settings.focusMinutes} min)
+          </button>
+        )}
 
         {timedFlexible && (
           <button

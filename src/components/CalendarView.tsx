@@ -196,7 +196,7 @@ export function CalendarView({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex flex-wrap items-center gap-x-2 gap-y-3 px-4 pb-2.5 pt-[max(0.75rem,env(safe-area-inset-top))] md:gap-x-3 md:px-6 md:pb-4 md:pt-5">
-        <button onClick={onMenu} className="-ml-1.5 rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink md:hidden" aria-label="Lists">
+        <button onClick={onMenu} className="order-last -mr-1.5 rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink md:hidden" aria-label="Lists">
           <Icon name="menu" />
         </button>
         <h1 className="font-display min-w-0 flex-1 truncate text-[22px] font-semibold leading-none md:text-[26px]">
@@ -228,7 +228,7 @@ export function CalendarView({
             </label>
             <button
               onClick={() => setShowStrip(!showStrip)}
-              className={`-mr-1.5 flex items-center gap-1 rounded-[var(--radius-md)] px-2 py-1.5 text-[13px] font-medium ${
+              className={`flex items-center gap-1 rounded-[var(--radius-md)] px-2 py-1.5 text-[13px] font-medium ${
                 showStrip ? "bg-accent-soft text-accent" : "text-muted hover:bg-hover"
               }`}
               aria-pressed={showStrip}

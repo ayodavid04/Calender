@@ -3,13 +3,13 @@
 import { useMemo } from "react";
 import { saveFolder, useAppState } from "@/lib/store";
 import { todayYmd } from "@/lib/dates";
-import { countFor } from "@/lib/views";
+import { countFor, tagCounts } from "@/lib/views";
 import { cloudEnabled, useSync } from "@/lib/sync";
 import type { List, ViewId } from "@/lib/types";
 import { Icon } from "./Icon";
 import { useUI } from "./ui";
 
-export type Place = "calendar" | "routines" | "matrix" | ViewId;
+export type Place = "calendar" | "routines" | "matrix" | "focus" | ViewId;
 
 type IconName = Parameters<typeof Icon>[0]["name"];
 
@@ -97,6 +97,7 @@ export function ListNav({ current, onPick }: { current: Place; onPick: (p: Place
 
   const dot = (l: List) => <span className="h-[9px] w-[9px] rounded-full" style={{ background: l.color }} />;
   const listRow = (l: List) => row(`list:${l.id}`, l.name, dot(l), counts[`list:${l.id}`]);
+  const tags = useMemo(() => tagCounts(state), [state]);
   const loose = state.lists.filter((l) => !l.folderId).sort((a, b) => a.order - b.order);
 
   return (
@@ -105,6 +106,7 @@ export function ListNav({ current, onPick }: { current: Place; onPick: (p: Place
         {SMART.map((s) => row(s.view, s.label, <Icon name={s.icon} size={16} />, counts[s.view], s.view === "overdue" ? "danger" : undefined))}
         {row("routines", "Routines", <Icon name="repeat" size={16} />, (state.routines ?? []).filter((r) => r.active).length)}
         {row("matrix", "Priorities", <Icon name="flag" size={16} />)}
+        {row("focus", "Focus", <Icon name="clock" size={16} />)}
       </div>
 
       <div className="mb-1 mt-6 flex items-center justify-between pl-2.5 pr-1">
@@ -149,6 +151,17 @@ export function ListNav({ current, onPick }: { current: Place; onPick: (p: Place
         })}
         {loose.map(listRow)}
       </div>
+
+      {tags.length > 0 && (
+        <>
+          <div className="mb-1 mt-6 pl-2.5">
+            <span className="text-[12px] font-medium text-muted">Tags</span>
+          </div>
+          <div className="space-y-px">
+            {tags.map(([tag, n]) => row(`tag:${tag}`, tag, <span className="text-[13px] font-medium">#</span>, n))}
+          </div>
+        </>
+      )}
 
       <div className="flex-1" />
       <div className="mt-6 space-y-px">{row("closed", "Completed", <Icon name="done" size={16} />)}</div>

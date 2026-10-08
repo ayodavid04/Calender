@@ -61,7 +61,9 @@ export function viewTitle(view: ViewId, state: AppState): string {
     case "overdue": return "Overdue";
     case "inbox": return "Inbox";
     case "closed": return "Completed";
-    default: return state.lists.find((l) => `list:${l.id}` === view)?.name ?? "List";
+    default:
+      if (view.startsWith("tag:")) return `#${view.slice(4)}`;
+      return state.lists.find((l) => `list:${l.id}` === view)?.name ?? "List";
   }
 }
 
@@ -107,10 +109,21 @@ export function buildGroups(view: ViewId, state: AppState, today: string): Group
       ];
     }
     default: {
+      if (view.startsWith("tag:")) {
+        const tag = view.slice(4);
+        return byDate(open.filter((t) => t.tags.includes(tag)), today);
+      }
       const listId = view.slice("list:".length);
       return byDate(open.filter((t) => t.listId === listId), today);
     }
   }
+}
+
+/** Every tag on an open task, with how many tasks carry it, most used first. */
+export function tagCounts(state: AppState): [string, number][] {
+  const counts = new Map<string, number>();
+  for (const t of state.tasks) if (isOpen(t)) for (const tag of t.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
 }
 
 export function countFor(view: ViewId, state: AppState, today: string): number {

@@ -13,6 +13,7 @@ import { FolderEditor, ListEditor } from "./ListEditor";
 import { Login } from "./Login";
 import { SettingsEditor } from "./Settings";
 import { RoutineEditor, RoutinesView } from "./Routines";
+import { FocusBar, FocusView } from "./Focus";
 import { MatrixView } from "./Matrix";
 import { MoveNotice } from "./MoveNotice";
 import { QuickAdd } from "./QuickAdd";
@@ -155,7 +156,7 @@ function Planner() {
 
   const pick = (p: Place) => {
     setPlaceState(p);
-    if (p !== "calendar" && p !== "routines" && p !== "matrix") setLastView(p);
+    if (p !== "calendar" && p !== "routines" && p !== "matrix" && p !== "focus") setLastView(p);
     setDrawer(false);
   };
 
@@ -189,6 +190,8 @@ function Planner() {
             <RoutinesView onMenu={() => setDrawer(true)} />
           ) : safePlace === "matrix" ? (
             <MatrixView onMenu={() => setDrawer(true)} />
+          ) : safePlace === "focus" ? (
+            <FocusView onMenu={() => setDrawer(true)} />
           ) : (
             <TaskList key={safePlace} view={safePlace as ViewId} onMenu={() => setDrawer(true)} onPick={pick} />
           )}
@@ -211,7 +214,7 @@ function Planner() {
         {drawer && (
           <div className="fixed inset-0 z-40 md:hidden">
             <div className="anim-fade absolute inset-0 bg-[rgba(20,17,12,0.32)]" onClick={() => setDrawer(false)} />
-            <div className="anim-drawer absolute inset-y-0 left-0 flex w-[280px] max-w-[85vw] flex-col bg-panel pt-[env(safe-area-inset-top)] shadow-[var(--shadow-float)]">
+            <div className="anim-drawer-right absolute inset-y-0 right-0 flex w-[280px] max-w-[85vw] flex-col bg-panel pt-[env(safe-area-inset-top)] shadow-[var(--shadow-float)]">
               <div className="flex items-center gap-2.5 px-5 pb-4 pt-5">
                 <Logo size={24} />
                 <span className="font-display text-[15px] font-semibold">Planner</span>
@@ -223,6 +226,7 @@ function Planner() {
           </div>
         )}
 
+        {safePlace !== "focus" && <FocusBar onOpen={() => pick("focus")} />}
         <MoveNotice />
 
         {modal?.type === "task" &&<TaskEditor key={modal.id ?? "new"} taskId={modal.id} draft={modal.draft} onClose={close} />}
