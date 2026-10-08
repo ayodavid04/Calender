@@ -45,3 +45,6 @@ next-env.d.ts
 
 # local Claude settings
 .claude/settings.local.json
+
+# Supabase CLI scratch
+supabase/.temp/
