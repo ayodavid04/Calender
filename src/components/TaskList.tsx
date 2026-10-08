@@ -13,6 +13,7 @@ function defaultsFor(view: ViewId, today: string): Draft {
   if (view === "today") return { day: today };
   if (view === "tomorrow") return { day: addDays(today, 1) };
   if (view.startsWith("list:")) return { listId: view.slice(5) };
+  if (view === "events") return { kind: "fixed" };
   if (view.startsWith("tag:")) return { tags: [view.slice(4)] };
   return {};
 }

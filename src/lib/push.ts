@@ -20,6 +20,34 @@ export function registerServiceWorker() {
   register().catch(() => {});
 }
 
+/**
+ * iPhone keeps a home screen app paused in the background, so it rarely reloads by itself.
+ * Each time it comes back into view, check whether a newer version is live and reload onto it.
+ */
+export function reloadWhenUpdated() {
+  if (process.env.NODE_ENV !== "production") return;
+  const mine = process.env.NEXT_PUBLIC_BUILD;
+  let checking = false;
+  const check = async () => {
+    if (document.visibilityState !== "visible" || checking || !mine) return;
+    checking = true;
+    try {
+      const res = await fetch("/api/version", { cache: "no-store" });
+      const { build } = (await res.json()) as { build?: string };
+      if (build && build !== mine) {
+        await navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
+        window.location.reload();
+      }
+    } catch {
+      // offline: try again next time
+    } finally {
+      checking = false;
+    }
+  };
+  document.addEventListener("visibilitychange", check);
+  void check();
+}
+
 export async function hasSubscription(): Promise<boolean> {
   if (!pushSupported()) return false;
   const reg = await navigator.serviceWorker.getRegistration();

@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Stamped into every build, so an open app can tell a newer version has gone live.
+  env: { NEXT_PUBLIC_BUILD: String(Date.now()) },
   async headers() {
     return [
       {

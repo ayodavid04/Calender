@@ -58,6 +58,7 @@ export function viewTitle(view: ViewId, state: AppState): string {
     case "today": return "Today";
     case "tomorrow": return "Tomorrow";
     case "next7": return "Next 7 Days";
+    case "events": return "Events";
     case "overdue": return "Overdue";
     case "inbox": return "Inbox";
     case "closed": return "Completed";
@@ -93,6 +94,9 @@ export function buildGroups(view: ViewId, state: AppState, today: string): Group
       }
       return [...overdueGroup, ...days];
     }
+    case "events":
+      // Appointments and other fixed one-offs, not the routine blocks.
+      return byDate(open.filter((t) => t.kind === "fixed" && !t.routineId && dayOf(t) !== null), today);
     case "overdue":
       return overdueGroup;
     case "inbox":

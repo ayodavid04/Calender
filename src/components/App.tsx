@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { acknowledge, saveSettings, syncRoutines, useAppState } from "@/lib/store";
 import { cloudEnabled, initSync, useSync } from "@/lib/sync";
-import { registerServiceWorker } from "@/lib/push";
+import { registerServiceWorker, reloadWhenUpdated } from "@/lib/push";
 import { toDate, todayYmd } from "@/lib/dates";
 import type { ViewId } from "@/lib/types";
 import { CalendarView, type Jump } from "./CalendarView";
@@ -51,6 +51,7 @@ export default function App() {
   useEffect(() => {
     initSync();
     registerServiceWorker();
+    reloadWhenUpdated();
   }, []);
   const sync = useSync();
 

@@ -17,6 +17,7 @@ const SMART: { view: ViewId; label: string; icon: IconName }[] = [
   { view: "today", label: "Today", icon: "sun" },
   { view: "tomorrow", label: "Tomorrow", icon: "sunrise" },
   { view: "next7", label: "Next 7 Days", icon: "week" },
+  { view: "events", label: "Events", icon: "calendar" },
   { view: "inbox", label: "Inbox", icon: "inbox" },
   { view: "overdue", label: "Overdue", icon: "alert" },
 ];
@@ -105,7 +106,7 @@ export function ListNav({ current, onPick }: { current: Place; onPick: (p: Place
       <div className="space-y-px">
         {SMART.map((s) => row(s.view, s.label, <Icon name={s.icon} size={16} />, counts[s.view], s.view === "overdue" ? "danger" : undefined))}
         {row("routines", "Routines", <Icon name="repeat" size={16} />, (state.routines ?? []).filter((r) => r.active).length)}
-        {row("matrix", "Priorities", <Icon name="flag" size={16} />)}
+        {row("matrix", "Eisenhower", <Icon name="flag" size={16} />)}
         {row("focus", "Focus", <Icon name="clock" size={16} />)}
       </div>
 

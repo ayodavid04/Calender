@@ -155,5 +155,5 @@ export interface AppState {
   deleted?: Record<string, string>;
 }
 
-export type SmartView = "today" | "tomorrow" | "next7" | "overdue" | "inbox" | "closed";
+export type SmartView = "today" | "tomorrow" | "next7" | "events" | "overdue" | "inbox" | "closed";
 export type ViewId = SmartView | `list:${string}` | `tag:${string}`;
