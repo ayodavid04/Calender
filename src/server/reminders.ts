@@ -45,8 +45,11 @@ const minutesLabel = (m: number) =>
 /** An appointment: fixed and not part of a routine. */
 export const isEvent = (t: Task) => t.kind === "fixed" && !t.routineId;
 
-/** Constant reminders: on for appointments and high priority unless the item says otherwise. */
-export const nags = (t: Task) => t.nag ?? (isEvent(t) || t.priority === 3);
+/**
+ * Constant reminders: on for appointments and high priority one-off tasks unless the item says otherwise.
+ * Routine slots keep their normal reminders only, or every high priority block would nag every day.
+ */
+export const nags = (t: Task) => t.nag ?? (isEvent(t) || (t.priority === 3 && !t.routineId));
 
 /**
  * Everything that should have been sent between `now - lookbackMs` and `now`:

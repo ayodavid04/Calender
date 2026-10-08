@@ -82,6 +82,16 @@ describe("calendar file import", () => {
     });
   });
 
+  it("ranks the day: trading prep and job hunting high, build blocks medium, meals none", () => {
+    const pr = (t: string) => byTitle(t)[0].priority;
+    expect(pr("Trading: mark levels")).toBe(3);
+    expect(pr("Job applications")).toBe(3);
+    expect(pr("Sleep (Sun night)")).toBe(3);
+    expect(pr("Travinyx building")).toBe(2);
+    expect(pr("Travinyx check: enquiries, follow-ups, top 3")).toBe(2);
+    expect(pr("Lunch")).toBe(0);
+  });
+
   it("lets lunch give way and stay near its time, with no reminders", () => {
     expect(byTitle("Lunch")[0]).toMatchObject({ priority: 0, window: { start: "12:20", end: "15:00" }, reminders: [] });
   });

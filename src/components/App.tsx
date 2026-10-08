@@ -13,6 +13,7 @@ import { FolderEditor, ListEditor } from "./ListEditor";
 import { Login } from "./Login";
 import { SettingsEditor } from "./Settings";
 import { RoutineEditor, RoutinesView } from "./Routines";
+import { MatrixView } from "./Matrix";
 import { MoveNotice } from "./MoveNotice";
 import { QuickAdd } from "./QuickAdd";
 import { Segmented, Sheet } from "./Sheet";
@@ -65,7 +66,9 @@ function Planner() {
   const [lastView, setLastView] = usePref<ViewId>("lastView", "today");
   const [modal, setModal] = useState<Modal>(() => {
     const id = checkinFromUrl(window.location.href);
-    return id ? { type: "checkin", id } : null;
+    if (id) return { type: "checkin", id };
+    // The "Add task" home screen icon opens /?add straight onto the add box.
+    return new URL(window.location.href).searchParams.has("add") ? { type: "quick" } : null;
   });
   const [drawer, setDrawer] = useState(false);
   const [shownDay, setShownDay] = useState(() => todayYmd());
@@ -152,7 +155,7 @@ function Planner() {
 
   const pick = (p: Place) => {
     setPlaceState(p);
-    if (p !== "calendar" && p !== "routines") setLastView(p);
+    if (p !== "calendar" && p !== "routines" && p !== "matrix") setLastView(p);
     setDrawer(false);
   };
 
@@ -184,6 +187,8 @@ function Planner() {
             <CalendarView onMenu={() => setDrawer(true)} jump={jump} onShown={setShownDay} />
           ) : safePlace === "routines" ? (
             <RoutinesView onMenu={() => setDrawer(true)} />
+          ) : safePlace === "matrix" ? (
+            <MatrixView onMenu={() => setDrawer(true)} />
           ) : (
             <TaskList key={safePlace} view={safePlace as ViewId} onMenu={() => setDrawer(true)} onPick={pick} />
           )}

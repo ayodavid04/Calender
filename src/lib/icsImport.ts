@@ -120,7 +120,15 @@ function classify(title: string, free: boolean) {
         ? "Travinyx"
         : "Personal";
   const holdsTasks = /travinyx building|systematic trading dev|build block|job applications/.test(t);
-  return { sleep, giveWay, locked, listName, holdsTasks };
+  // High: the things the day is built around. Low: nice to keep, first to give way. Breaks and meals: none.
+  const priority: Priority = giveWay
+    ? 0
+    : sleep || locked || /trading active|job applications/.test(t)
+      ? 3
+      : /socials|schedule (today's 3 )?posts/.test(t)
+        ? 1
+        : 2;
+  return { sleep, giveWay, locked, listName, holdsTasks, priority };
 }
 
 export function routinesFromIcs(events: IcsEvent[]): { routines: RoutineDraft[]; skipped: string[] } {
@@ -132,7 +140,7 @@ export function routinesFromIcs(events: IcsEvent[]): { routines: RoutineDraft[];
       skipped.push(e.summary); // one-off events aren't routines
       continue;
     }
-    const { giveWay, locked, listName, holdsTasks } = classify(e.summary, e.free);
+    const { giveWay, locked, listName, holdsTasks, priority } = classify(e.summary, e.free);
     const start = toMin(e.startTime);
     let end = toMin(e.endTime);
     const crosses = e.endDay > e.startDay;
@@ -158,7 +166,6 @@ export function routinesFromIcs(events: IcsEvent[]): { routines: RoutineDraft[];
         : giveWay
           ? { start: toTime(clamp(p.from - 30, 0, 1440)), end: toTime(clamp(p.to + 90, 0, 1440)) }
           : { start: toTime(Math.min(p.from, 6 * 60)), end: toTime(Math.max(p.to, 23 * 60 + 30)) };
-      const priority: Priority = giveWay ? 0 : 2;
       routines.push({
         title: e.summary,
         listName,

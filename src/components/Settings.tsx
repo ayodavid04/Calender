@@ -7,6 +7,7 @@ import { cloudEnabled, signOut, useSync } from "@/lib/sync";
 import { enablePush, hasSubscription, isIOS, isStandalone, pushSupported, sendTestPush } from "@/lib/push";
 import type { Settings } from "@/lib/types";
 import { getTheme, setTheme, type Theme } from "@/lib/theme";
+import { widgetScript } from "@/lib/widgetScript";
 import { Field, Segmented, Sheet, ghostButton, inputClass, outlineButton, primaryButton, smallSelect } from "./Sheet";
 
 export const REMINDER_CHOICES = [
@@ -178,6 +179,7 @@ export function SettingsEditor({ onClose }: { onClose: () => void }) {
       </Field>
 
       <NotificationsSection />
+      <WidgetSection widgetKey={form.widgetKey ?? null} onKey={(widgetKey) => set({ widgetKey })} />
       <AccountSection />
     </Sheet>
   );
@@ -202,6 +204,61 @@ function AppearanceSection() {
         ]}
       />
     </Field>
+  );
+}
+
+/** Home screen widget (via the free Scriptable app) showing now and next, which also adds tasks when tapped. */
+function WidgetSection({ widgetKey, onKey }: { widgetKey: string | null; onKey: (key: string | null) => void }) {
+  const [copied, setCopied] = useState<"script" | "link" | null>(null);
+  const copy = async (what: "script" | "link", text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(what);
+      setTimeout(() => setCopied(null), 2500);
+    } catch {
+      setCopied(null);
+    }
+  };
+  const makeKey = () => {
+    const key = `${crypto.randomUUID()}${crypto.randomUUID()}`.replace(/-/g, "");
+    onKey(key);
+    saveSettings({ widgetKey: key });
+    return key;
+  };
+  return (
+    <>
+      <h3 className="font-display mb-3 mt-7 text-[14px] font-semibold">Phone widget and quick add</h3>
+      <Field
+        label="Home screen widget"
+        hint="Shows what's on now and next. Tap it to add a task. Uses the free Scriptable app from the App Store."
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <button className={outlineButton} onClick={() => copy("script", widgetScript(window.location.origin, widgetKey ?? makeKey()))}>
+            {copied === "script" ? "Copied" : "Copy widget script"}
+          </button>
+          {widgetKey && (
+            <button
+              className={ghostButton}
+              onClick={() => {
+                onKey(null);
+                saveSettings({ widgetKey: null });
+              }}
+            >
+              Turn off
+            </button>
+          )}
+        </div>
+        <ol className="mt-3 list-decimal space-y-1 pl-5 text-[13px] leading-relaxed text-ink-2">
+          <li>Install Scriptable, open it, tap +, paste, and name it Planner.</li>
+          <li>Hold the home screen, tap Edit, Add Widget, Scriptable, and pick small or medium.</li>
+          <li>Hold the new widget, Edit Widget, Script: Planner. Leave When Interacting on Run Script.</li>
+        </ol>
+        <p className="mt-2 text-[12px] leading-relaxed text-muted">
+          Say &quot;Hey Siri, Planner&quot; or set the Action button to the Planner script to add a task without opening anything. Turn off
+          stops the old script working; copy it again to start a new one.
+        </p>
+      </Field>
+    </>
   );
 }
 

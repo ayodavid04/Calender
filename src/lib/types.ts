@@ -31,6 +31,8 @@ export interface Task {
   checklist?: ChecklistItem[];
   /** Keep reminding until tapped. null/undefined = on for events and high priority. */
   nag?: boolean | null;
+  /** Eisenhower override: true/false pins it as urgent or not. null/undefined = worked out from its date. */
+  urgent?: boolean | null;
   /** When the user tapped a reminder ("got it"), so the nagging stops. */
   ackAt?: string | null;
   /** Show a "N days to go" countdown for this. */
@@ -108,6 +110,8 @@ export interface Settings {
   followUpEvery: number; // minutes
   /** Where the user is, so the reminder server knows what "3pm" means. */
   timeZone: string;
+  /** Lets the phone widget read and add to this account. Made in Settings, never shown in the app. */
+  widgetKey?: string | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {

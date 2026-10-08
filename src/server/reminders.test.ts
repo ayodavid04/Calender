@@ -95,6 +95,12 @@ describe("dueNotifications", () => {
       expect(titles([{ ...doctor, nag: false }], "14:05")).toEqual([]);
     });
 
+    it("doesn't nag high priority routine slots unless asked to", () => {
+      const calls = newTaskFor("c", "Cold calls", "2026-10-06", "10:00", 60, { priority: 3, routineId: "calls", occurrence: "2026-10-06" });
+      expect(titles([calls], "10:05")).toEqual([]);
+      expect(titles([{ ...calls, nag: true }], "10:05")).toEqual(["Still on: Cold calls"]);
+    });
+
     it("gives routine slots one ping 5 minutes before and asks once afterwards", () => {
       const gym = newTaskFor("g", "Gym", "2026-10-06", "18:00", 60, { routineId: "gym", occurrence: "2026-10-06" });
       expect(titles([gym], "17:00")).toEqual([]);
