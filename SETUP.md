@@ -27,11 +27,11 @@ Both are free.
 
 ## Part 2: Online
 
-The app is live at **https://app--davids-planner.netlify.app** (a Netlify preview link, because the
-account's free production deploys are paused until the credit reset on 12 Oct). Code is on GitHub at
-github.com/ayodavid04/calender.
+The app is live at **https://davids-planner.vercel.app** (moved from Netlify on 11 Oct 2026 after the
+Netlify free credits ran out). Code is on GitHub at github.com/ayodavid04/calender. The Supabase cron
+job `planner-reminders` calls https://davids-planner.vercel.app/api/cron/reminders every minute.
 
-1. Once Supabase is connected, Claude adds its keys to Netlify and redeploys.
+1. Once Supabase is connected, Claude adds its keys to Vercel and redeploys.
 2. On your iPhone, open that link in **Safari**.
 3. Tap **Create your account** and make your login.
 4. Back in Supabase: **Authentication** > **Sign In / Providers**, turn OFF
