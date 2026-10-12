@@ -182,10 +182,11 @@ export function TaskEditor({ taskId, draft, onClose }: { taskId?: string; draft?
         <textarea
           className="mb-5 min-h-[40px] w-full resize-none bg-transparent text-[14px] text-ink-2 outline-none placeholder:text-muted"
           placeholder={isEvent ? "Where, who, notes" : "Notes"}
-          rows={form.notes ? 3 : 1}
+          rows={form.notes ? Math.min(14, Math.max(3, form.notes.split("\n").length)) : 1}
           value={form.notes}
           onChange={(e) => set({ notes: e.target.value })}
         />
+        <NoteLinks text={form.notes} />
 
         {!isEvent && <Checklist items={form.checklist ?? []} onChange={(checklist) => set({ checklist })} />}
 
@@ -383,6 +384,38 @@ function EventTimes({ form, set }: { form: Task; set: (p: Partial<Task>) => void
 }
 
 /** Steps to tick off inside a task. */
+/** Links in the notes as tappable buttons (a textarea can't open them). Label = text before the link, or the line above. */
+function NoteLinks({ text }: { text: string }) {
+  const lines = (text ?? "").split(/\r?\n/);
+  const links: { label: string; url: string }[] = [];
+  lines.forEach((line, i) => {
+    for (const m of line.matchAll(/https?:\/\/[^\s)]+/g)) {
+      const url = m[0].replace(/[.,;:!?]+$/, "");
+      const before = line.slice(0, m.index).replace(/[\s:|,-]+$/, "").trim();
+      const after = line.slice((m.index ?? 0) + m[0].length).replace(/^[\s.,;:-]+/, "").trim();
+      const label = [before, after].filter(Boolean).join(", ") || (lines[i - 1] ?? "").trim() || url;
+      links.push({ label, url });
+    }
+  });
+  if (!links.length) return null;
+  return (
+    <div className="-mt-3 mb-5 flex flex-col gap-1.5">
+      {links.map((l, i) => (
+        <a
+          key={i}
+          href={l.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-2 rounded-[var(--radius-md)] bg-sunken px-3 py-2 text-[13px] font-medium text-accent"
+        >
+          <Icon name="link" size={13} />
+          <span className="truncate">{l.label}</span>
+        </a>
+      ))}
+    </div>
+  );
+}
+
 function Checklist({ items, onChange }: { items: ChecklistItem[]; onChange: (items: ChecklistItem[]) => void }) {
   const [text, setText] = useState("");
   const add = () => {
