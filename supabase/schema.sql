@@ -37,6 +37,27 @@ drop policy if exists "own subscriptions" on public.push_subscriptions;
 create policy "own subscriptions" on public.push_subscriptions
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+-- An older copy of the app (one still open from before clients and projects existed) uploads without
+-- them. Keep the saved ones, so an out-of-date tab can't wipe them. The current app always sends both keys.
+create or replace function public.keep_crm()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if not (new.data ? 'clients') and (old.data ? 'clients') then
+    new.data := jsonb_set(new.data, '{clients}', old.data -> 'clients');
+  end if;
+  if not (new.data ? 'projects') and (old.data ? 'projects') then
+    new.data := jsonb_set(new.data, '{projects}', old.data -> 'projects');
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists keep_crm on public.app_state;
+create trigger keep_crm before update on public.app_state
+  for each row execute function public.keep_crm();
+
 -- Live updates, so a change on the phone shows up on the laptop straight away.
 do $$
 begin

@@ -45,6 +45,10 @@ export function reloadWhenUpdated() {
     }
   };
   document.addEventListener("visibilitychange", check);
+  // A window that stays open and on screen never fires visibilitychange, so also check when it's
+  // clicked into and every few minutes. Otherwise it keeps running old code after a deploy.
+  window.addEventListener("focus", check);
+  setInterval(check, 5 * 60 * 1000);
   void check();
 }
 
