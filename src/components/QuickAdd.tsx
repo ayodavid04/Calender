@@ -12,10 +12,12 @@ export function QuickAdd({
   defaults = {},
   autoFocus,
   onAdded,
+  placeholder = "Add a task, e.g. Gym tomorrow 6pm",
 }: {
   defaults?: Draft;
   autoFocus?: boolean;
   onAdded?: (t: Task) => void;
+  placeholder?: string;
 }) {
   const state = useAppState();
   const ui = useUI();
@@ -75,7 +77,7 @@ export function QuickAdd({
         <Icon name="plus" size={16} className="shrink-0 text-muted" />
         <input
           className="min-w-0 flex-1 bg-transparent py-1 text-ink outline-none placeholder:text-muted"
-          placeholder="Add a task, e.g. Gym tomorrow 6pm"
+          placeholder={placeholder}
           value={text}
           autoFocus={autoFocus}
           enterKeyHint="done"

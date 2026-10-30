@@ -39,6 +39,12 @@ export interface Task {
   ackAt?: string | null;
   /** Show a "N days to go" countdown for this. */
   countdown?: boolean;
+  /** A to-do inside a client project. It still shows on Today and the calendar like any task. */
+  projectId?: string | null;
+  /** Which part of the project it belongs to (the website, the booking...). */
+  featureId?: string | null;
+  /** On the project board: started but not finished. */
+  doing?: boolean | null;
 }
 
 export interface ChecklistItem {
@@ -149,10 +155,64 @@ export interface AppState {
   folders: Folder[];
   settings: Settings;
   routines?: Routine[];
+  clients?: Client[];
+  projects?: Project[];
   /** For syncing: when lists, folders, routines or settings last changed. */
   metaUpdatedAt?: string;
-  /** For syncing: ids of deleted tasks and when, so a delete on one device sticks. */
+  /** For syncing: ids of deleted tasks, clients and projects and when, so a delete on one device sticks. */
   deleted?: Record<string, string>;
+}
+
+/* ---------- Clients and projects (the Travinyx side) ---------- */
+
+export type ClientStage = "lead" | "client" | "past";
+
+export interface Client {
+  id: string;
+  /** The person, e.g. Nestor. */
+  name: string;
+  /** Their business, e.g. Kash Motors. */
+  business: string;
+  email: string;
+  phone: string;
+  website: string;
+  /** Where they are, what they do, anything worth remembering. */
+  notes: string;
+  stage: ClientStage;
+  createdAt: string;
+  /** For syncing: the newest version wins, like tasks. */
+  updatedAt?: string;
+}
+
+export type ProjectStatus = "planning" | "active" | "paused" | "done";
+
+/** A part of the project the client is getting (the website, the booking...). Tasks hang off it. */
+export interface Feature {
+  id: string;
+  title: string;
+}
+
+/** A line in "Done so far" that isn't a task, e.g. "Call with Nestor, he picked the dark look". */
+export interface LogEntry {
+  id: string;
+  at: string;
+  text: string;
+}
+
+export interface Project {
+  id: string;
+  clientId: string | null;
+  name: string;
+  notes: string;
+  status: ProjectStatus;
+  start: string | null; // "YYYY-MM-DD"
+  due: string | null; // "YYYY-MM-DD"
+  /** The list new to-dos go into, so "Find a time" uses that list's hours. */
+  listId: string | null;
+  features: Feature[];
+  log: LogEntry[];
+  createdAt: string;
+  updatedAt?: string;
 }
 
 export type SmartView = "today" | "tomorrow" | "next7" | "events" | "overdue" | "inbox" | "closed";

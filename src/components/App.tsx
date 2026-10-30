@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { acknowledge, saveSettings, syncRoutines, useAppState } from "@/lib/store";
 import { cloudEnabled, initSync, useSync } from "@/lib/sync";
 import { registerServiceWorker, reloadWhenUpdated } from "@/lib/push";
@@ -8,6 +8,7 @@ import { toDate, todayYmd } from "@/lib/dates";
 import type { ViewId } from "@/lib/types";
 import { CalendarView, type Jump } from "./CalendarView";
 import { CheckIn } from "./CheckIn";
+import { ClientEditor, ClientView, CrmNav } from "./Clients";
 import { Icon } from "./Icon";
 import { FolderEditor, ListEditor } from "./ListEditor";
 import { Login } from "./Login";
@@ -16,9 +17,10 @@ import { RoutineEditor, RoutinesView } from "./Routines";
 import { FocusBar, FocusView } from "./Focus";
 import { MatrixView } from "./Matrix";
 import { MoveNotice } from "./MoveNotice";
+import { ProjectEditor, ProjectsHome, ProjectView } from "./Projects";
 import { QuickAdd } from "./QuickAdd";
 import { Segmented, Sheet } from "./Sheet";
-import { ListNav, Logo, Rail, type Place } from "./Sidebar";
+import { ListNav, Logo, Rail, isCrm, modeOf, type CrmPlace, type Mode, type Place } from "./Sidebar";
 import { CalendarPanel } from "./CalendarPanel";
 import { TaskEditor } from "./TaskEditor";
 import { TaskList } from "./TaskList";
@@ -33,7 +35,11 @@ type Modal =
   | { type: "checkin"; id: string }
   | { type: "routine"; id?: string }
   | { type: "event"; draft?: Draft }
+  | { type: "client"; id?: string }
+  | { type: "project"; id?: string; clientId?: string }
   | null;
+
+const PANEL_TITLE: Record<Mode, string> = { tasks: "Tasks", calendar: "Calendar", crm: "Clients" };
 
 const ASK_WINDOW_MS = 12 * 60 * 60 * 1000;
 
@@ -66,6 +72,7 @@ function Planner() {
   // Always open on Today's tasks.
   const [place, setPlaceState] = useState<Place>("today");
   const [lastView, setLastView] = usePref<ViewId>("lastView", "today");
+  const [lastCrm, setLastCrm] = usePref<CrmPlace>("lastCrm", "projects");
   const [modal, setModal] = useState<Modal>(() => {
     const id = checkinFromUrl(window.location.href);
     if (id) return { type: "checkin", id };
@@ -137,9 +144,24 @@ function Planner() {
     return ended[0]?.id ?? null;
   }, [state.tasks, state.settings.askAfter, asked, now]);
 
-  // A deleted list can leave the saved place pointing at nothing.
-  const safePlace: Place =
-    place.startsWith("list:") && !state.lists.some((l) => `list:${l.id}` === place) ? "today" : place;
+  // A deleted list, client or project can leave the saved place pointing at nothing.
+  const gone = (p: Place) =>
+    (p.startsWith("list:") && !state.lists.some((l) => `list:${l.id}` === p)) ||
+    (p.startsWith("client:") && !(state.clients ?? []).some((c) => `client:${c.id}` === p)) ||
+    (p.startsWith("project:") && !(state.projects ?? []).some((x) => `project:${x.id}` === p));
+  const safePlace: Place = gone(place) ? (isCrm(place) ? "projects" : "today") : place;
+  const safeCrm: CrmPlace = gone(lastCrm) ? "projects" : lastCrm;
+
+  const pick = (p: Place) => {
+    setPlaceState(p);
+    if (isCrm(p)) setLastCrm(p);
+    else if (p !== "calendar" && p !== "routines" && p !== "matrix" && p !== "focus") setLastView(p);
+    setDrawer(false);
+  };
+  const pickRef = useRef(pick);
+  useEffect(() => {
+    pickRef.current = pick;
+  });
 
   const ui = useMemo<UI>(
     () => ({
@@ -151,42 +173,46 @@ function Planner() {
       openSettings: () => setModal({ type: "settings" }),
       openRoutine: (id) => setModal({ type: "routine", id }),
       openEvent: (draft) => setModal({ type: "event", draft }),
+      openClient: (id) => setModal({ type: "client", id }),
+      openProject: (id, clientId) => setModal({ type: "project", id, clientId }),
+      go: (p) => pickRef.current(p),
     }),
     [],
   );
 
-  const pick = (p: Place) => {
-    setPlaceState(p);
-    if (p !== "calendar" && p !== "routines" && p !== "matrix" && p !== "focus") setLastView(p);
-    setDrawer(false);
-  };
-
   const close = () => setModal(null);
   // A check-in for a task that's since been answered elsewhere (e.g. on the other device) shows nothing.
   const staleCheckin = modal?.type === "checkin" && !state.tasks.some((t) => t.id === modal.id && t.status === "todo");
-  const onCalendar = safePlace === "calendar";
+  const mode = modeOf(safePlace);
+  const onCalendar = mode === "calendar";
+  // On a project, the add button adds a to-do to it.
+  const shownProject = safePlace.startsWith("project:") ? (state.projects ?? []).find((p) => `project:${p.id}` === safePlace) : undefined;
+  const addDefaults: Draft | undefined = shownProject ? { projectId: shownProject.id, listId: shownProject.listId } : undefined;
+  const nav = mode === "crm" ? <CrmNav current={safePlace} onPick={pick} /> : <ListNav current={safePlace} onPick={pick} />;
 
   return (
     <UIContext.Provider value={ui}>
       <div className="flex h-dvh overflow-hidden bg-canvas">
-        <Rail onCalendar={onCalendar} onPick={pick} lastView={lastView} />
+        <Rail mode={mode} onPick={pick} lastView={lastView} lastCrm={safeCrm} />
 
         <aside className="hidden w-[256px] shrink-0 flex-col border-r border-line bg-panel md:flex">
           <div className="px-5 pb-4 pt-6">
-            <span className="font-display text-[15px] font-semibold">{onCalendar ? "Calendar" : "Tasks"}</span>
+            <span className="font-display text-[15px] font-semibold">{PANEL_TITLE[mode]}</span>
           </div>
           <div className="min-h-0 flex-1">
-            {onCalendar ? (
-              <CalendarPanel selected={shownDay} onPick={(day) => setJump((j) => ({ day, n: (j?.n ?? 0) + 1 }))} />
-            ) : (
-              <ListNav current={safePlace} onPick={pick} />
-            )}
+            {onCalendar ? <CalendarPanel selected={shownDay} onPick={(day) => setJump((j) => ({ day, n: (j?.n ?? 0) + 1 }))} /> : nav}
           </div>
         </aside>
 
         <main className="flex min-w-0 flex-1 flex-col">
           {onCalendar ? (
             <CalendarView onMenu={() => setDrawer(true)} jump={jump} onShown={setShownDay} />
+          ) : safePlace === "projects" ? (
+            <ProjectsHome onMenu={() => setDrawer(true)} />
+          ) : safePlace.startsWith("client:") ? (
+            <ClientView key={safePlace} clientId={safePlace.slice(7)} onMenu={() => setDrawer(true)} />
+          ) : safePlace.startsWith("project:") ? (
+            <ProjectView key={safePlace} projectId={safePlace.slice(8)} onMenu={() => setDrawer(true)} />
           ) : safePlace === "routines" ? (
             <RoutinesView onMenu={() => setDrawer(true)} />
           ) : safePlace === "matrix" ? (
@@ -200,12 +226,13 @@ function Planner() {
 
         {/* Phone: tab bar and add button */}
         <nav className="fixed inset-x-0 bottom-0 z-30 flex items-stretch justify-around border-t border-line bg-canvas/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
-          <TabButton active={!onCalendar} label="Tasks" icon="tasks" onClick={() => pick(lastView)} />
+          <TabButton active={mode === "tasks"} label="Tasks" icon="tasks" onClick={() => pick(lastView)} />
           <TabButton active={onCalendar} label="Calendar" icon="calendar" onClick={() => pick("calendar")} />
+          <TabButton active={mode === "crm"} label="Clients" icon="briefcase" onClick={() => pick(safeCrm)} />
           <TabButton active={false} label="Settings" icon="settings" onClick={() => ui.openSettings()} />
         </nav>
         <button
-          onClick={() => ui.openQuickAdd()}
+          onClick={() => ui.openQuickAdd(addDefaults)}
           className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-30 flex h-[52px] w-[52px] items-center justify-center rounded-full bg-accent text-accent-ink shadow-[0_6px_20px_rgba(47,91,216,0.35)] transition-transform duration-300 active:scale-95 md:hidden"
           aria-label="Add task"
         >
@@ -220,9 +247,7 @@ function Planner() {
                 <Logo size={24} />
                 <span className="font-display text-[15px] font-semibold">Planner</span>
               </div>
-              <div className="min-h-0 flex-1">
-                <ListNav current={safePlace} onPick={pick} />
-              </div>
+              <div className="min-h-0 flex-1">{nav}</div>
             </div>
           </div>
         )}
@@ -236,6 +261,18 @@ function Planner() {
         {modal?.type === "settings" && <SettingsEditor onClose={close} />}
         {modal?.type === "routine" && <RoutineEditor key={modal.id ?? "new"} routineId={modal.id} onClose={close} />}
         {modal?.type === "event" && <TaskEditor key="event" draft={{ ...modal.draft, kind: "fixed" }} onClose={close} />}
+        {modal?.type === "client" && (
+          <ClientEditor key={modal.id ?? "new"} clientId={modal.id} onClose={close} onSaved={(c) => !modal.id && pick(`client:${c.id}`)} />
+        )}
+        {modal?.type === "project" && (
+          <ProjectEditor
+            key={modal.id ?? "new"}
+            projectId={modal.id}
+            clientId={modal.clientId}
+            onClose={close}
+            onSaved={(p) => !modal.id && pick(`project:${p.id}`)}
+          />
+        )}
         {modal?.type === "checkin" && (
           <CheckIn
             taskId={modal.id}
@@ -271,7 +308,7 @@ function Planner() {
   );
 }
 
-function TabButton({ active, label, icon, onClick }: { active: boolean; label: string; icon: "calendar" | "tasks" | "settings"; onClick: () => void }) {
+function TabButton({ active, label, icon, onClick }: { active: boolean; label: string; icon: "calendar" | "tasks" | "briefcase" | "settings"; onClick: () => void }) {
   return (
     <button
       onClick={onClick}

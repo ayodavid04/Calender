@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import type { Task } from "@/lib/types";
+import type { Place } from "./Sidebar";
 
 export type Draft = Partial<Task>;
 
@@ -15,6 +16,11 @@ export interface UI {
   openRoutine: (id?: string) => void;
   /** New event: a fixed appointment. */
   openEvent: (draft?: Draft) => void;
+  openClient: (id?: string) => void;
+  /** Edit a project, or start one (for a client, when given). */
+  openProject: (id?: string, clientId?: string) => void;
+  /** Go to a screen, e.g. a client's page. */
+  go: (place: Place) => void;
 }
 
 export const UIContext = createContext<UI | null>(null);

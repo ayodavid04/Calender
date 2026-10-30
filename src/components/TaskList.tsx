@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { deleteMany, moveLater, setStatusMany, toggleDone, useAppState } from "@/lib/store";
 import { addDays, fmtDay, fmtDuration, fmtTime, parseYmd, toDate, todayYmd } from "@/lib/dates";
 import { buildGroups, isOverdue, viewTitle } from "@/lib/views";
-import type { List, Task, ViewId } from "@/lib/types";
+import type { List, Project, Task, ViewId } from "@/lib/types";
 import { Icon } from "./Icon";
 import { QuickAdd } from "./QuickAdd";
 import { INBOX_COLOR, PRIORITY_COLORS, useNow, usePref, useUI, type Draft } from "./ui";
@@ -31,6 +31,7 @@ export function TaskList({ view, onMenu, onPick }: { view: ViewId; onMenu: () =>
   const today = todayYmd(new Date(now));
   const groups = useMemo(() => buildGroups(view, state, today), [view, state, today]);
   const listsById = useMemo(() => new Map(state.lists.map((l) => [l.id, l])), [state.lists]);
+  const projectsById = useMemo(() => new Map((state.projects ?? []).map((p) => [p.id, p])), [state.projects]);
   const currentList = view.startsWith("list:") ? listsById.get(view.slice(5)) : undefined;
   const [folded, setFolded] = usePref<string[]>("foldedGroups", []);
   const total = groups.reduce((n, g) => n + g.tasks.length, 0);
@@ -126,6 +127,7 @@ export function TaskList({ view, onMenu, onPick }: { view: ViewId; onMenu: () =>
                         key={t.id}
                         task={t}
                         list={t.listId ? listsById.get(t.listId) : undefined}
+                        project={t.projectId ? projectsById.get(t.projectId) : undefined}
                         showList={!currentList}
                         today={today}
                         now={now}
@@ -183,6 +185,7 @@ export function TaskList({ view, onMenu, onPick }: { view: ViewId; onMenu: () =>
 function TaskRow({
   task,
   list,
+  project,
   showList,
   today,
   now,
@@ -192,6 +195,7 @@ function TaskRow({
 }: {
   task: Task;
   list?: List;
+  project?: Project;
   showList: boolean;
   today: string;
   now: number;
@@ -243,6 +247,12 @@ function TaskRow({
           </span>
           <span className="hidden shrink-0 items-center gap-2 sm:flex">
             {task.issue && !closed && <span className="text-[12px] font-medium text-danger">Doesn&apos;t fit</span>}
+            {project && (
+              <span className="flex items-center gap-1 text-[12px] text-ink-2">
+                <Icon name="briefcase" size={11} className="text-muted" />
+                {project.name}
+              </span>
+            )}
             {task.tags.map((tag) => (
               <span key={tag} className="rounded-[4px] bg-sunken px-1.5 py-px text-[11.5px] text-ink-2">
                 {tag}

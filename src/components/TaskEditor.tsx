@@ -347,9 +347,49 @@ export function TaskEditor({ taskId, draft, onClose }: { taskId?: string; draft?
             )}
           </div>
         )}
+        {!routine && <ProjectFields form={form} set={set} />}
         <button type="submit" hidden />
       </form>
     </Sheet>
+  );
+}
+
+/** Which client project it's for, and which part of it. Hidden until there's a project. */
+function ProjectFields({ form, set }: { form: Task; set: (p: Partial<Task>) => void }) {
+  const state = useAppState();
+  const projects = (state.projects ?? []).filter((p) => p.status !== "done" || p.id === form.projectId);
+  if (!projects.length) return null;
+  const clients = new Map((state.clients ?? []).map((c) => [c.id, c]));
+  const project = projects.find((p) => p.id === form.projectId);
+  const name = (p: (typeof projects)[number]) => {
+    const c = p.clientId ? clients.get(p.clientId) : undefined;
+    return c ? `${c.business || c.name}: ${p.name}` : p.name;
+  };
+  return (
+    <div className="grid grid-cols-2 gap-x-3">
+      <Field label="Project">
+        <select
+          className={inputClass}
+          value={form.projectId ?? ""}
+          onChange={(e) => {
+            const next = projects.find((p) => p.id === e.target.value);
+            // A to-do with no list picks up the project's list, so Find a time uses its hours.
+            set({ projectId: next?.id ?? null, featureId: null, doing: next ? form.doing : null, ...(next && !form.listId ? { listId: next.listId } : {}) });
+          }}
+        >
+          <option value="">None</option>
+          {projects.map((p) => <option key={p.id} value={p.id}>{name(p)}</option>)}
+        </select>
+      </Field>
+      {project && project.features.length > 0 && (
+        <Field label="Part">
+          <select className={inputClass} value={form.featureId ?? ""} onChange={(e) => set({ featureId: e.target.value || null })}>
+            <option value="">None</option>
+            {project.features.map((f) => <option key={f.id} value={f.id}>{f.title}</option>)}
+          </select>
+        </Field>
+      )}
+    </div>
   );
 }
 

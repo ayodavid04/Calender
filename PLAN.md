@@ -28,6 +28,14 @@ Must cost £0 to run.
   flexible tasks (`routineId`, id `r:<routine>:<occurrence>` so devices agree), move only inside their
   window and day (or week for X-a-week), streaks. Also: Task / Event / Routine choice when adding,
   "Find a time for me" on tasks (replan trigger `place`), bulk select with Done / Delete.
+- **Clients and projects** (30 Oct 2026), the start of David's own Travinyx CRM inside the planner: a third
+  screen (Clients) beside Tasks and Calendar. Clients hold projects; a project has parts (what the client is
+  getting), a board (To do / Doing / Done), a Parts view with progress per part, and "Done so far" (finished
+  to-dos plus dated notes). Project to-dos are ordinary tasks with `projectId`, so they still show on Today and
+  the calendar and can be auto-placed. Clients and projects sync item by item like tasks (`merge.ts`), so an
+  older copy of the app can't wipe them. Logic in `src/lib/projects.ts`; Kash Motors added by
+  `scripts/add-kash.mjs`. Next agreed steps: money per client, then a public book-a-call page, then sprint
+  and phase views.
 
 ---
 
@@ -182,6 +190,6 @@ Each phase should be usable before starting the next.
 
 ## 7. Not in scope (for now)
 
-- Projects, sections, dependencies, time budgets, AI.
+- Sections, dependencies, time budgets, AI. (Client projects arrived 30 Oct, see Status.)
 - Home screen widgets (need a native app-store build).
 - Other users, sharing, billing.

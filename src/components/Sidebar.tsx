@@ -9,7 +9,15 @@ import type { List, ViewId } from "@/lib/types";
 import { Icon } from "./Icon";
 import { useUI } from "./ui";
 
-export type Place = "calendar" | "routines" | "matrix" | "focus" | ViewId;
+/** The Clients screen: all projects, one client, or one project. */
+export type CrmPlace = "projects" | `client:${string}` | `project:${string}`;
+export type Place = "calendar" | "routines" | "matrix" | "focus" | CrmPlace | ViewId;
+
+export const isCrm = (p: Place): p is CrmPlace => p === "projects" || p.startsWith("client:") || p.startsWith("project:");
+
+/** Which of the three main screens a place belongs to. */
+export type Mode = "tasks" | "calendar" | "crm";
+export const modeOf = (p: Place): Mode => (p === "calendar" ? "calendar" : isCrm(p) ? "crm" : "tasks");
 
 type IconName = Parameters<typeof Icon>[0]["name"];
 
@@ -34,8 +42,8 @@ export function Logo({ size = 28 }: { size?: number }) {
   );
 }
 
-/** The slim strip on the far left: switch between Calendar and Tasks. */
-export function Rail({ onCalendar, onPick, lastView }: { onCalendar: boolean; onPick: (p: Place) => void; lastView: ViewId }) {
+/** The slim strip on the far left: switch between Tasks, Calendar and Clients. */
+export function Rail({ mode, onPick, lastView, lastCrm }: { mode: Mode; onPick: (p: Place) => void; lastView: ViewId; lastCrm: CrmPlace }) {
   const ui = useUI();
   const item = (active: boolean, label: string, icon: IconName, onClick: () => void) => (
     <button
@@ -56,8 +64,9 @@ export function Rail({ onCalendar, onPick, lastView }: { onCalendar: boolean; on
       <div className="mb-4">
         <Logo />
       </div>
-      {item(!onCalendar, "Tasks", "tasks", () => onPick(lastView))}
-      {item(onCalendar, "Calendar", "calendar", () => onPick("calendar"))}
+      {item(mode === "tasks", "Tasks", "tasks", () => onPick(lastView))}
+      {item(mode === "calendar", "Calendar", "calendar", () => onPick("calendar"))}
+      {item(mode === "crm", "Clients", "briefcase", () => onPick(lastCrm))}
       <div className="flex-1" />
       <button
         onClick={() => ui.openNew()}

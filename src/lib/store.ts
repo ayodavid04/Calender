@@ -5,7 +5,7 @@ import { replan, type ReplanResult, type Trigger } from "./replan";
 import { todayYmd } from "./dates";
 import { routineCopiesToAdd, staleRoutineCopies } from "./routines";
 import type { RoutineDraft } from "./icsImport";
-import { DEFAULT_SETTINGS, type AppState, type Folder, type List, type Routine, type Settings, type Task } from "./types";
+import { DEFAULT_SETTINGS, type AppState, type Client, type Folder, type List, type Project, type Routine, type Settings, type Task } from "./types";
 
 // Always saved in this browser; when signed in, sync.ts also keeps it in Supabase.
 const KEY = "planner:v1";
@@ -46,17 +46,25 @@ export function getState(): AppState {
   return state;
 }
 
+/** Stamps new or edited items and records removed ones, so the other device can tell which copy is newest. */
+function stampItems<T extends { id: string; updatedAt?: string }>(prev: T[], next: T[], now: string, deleted: Record<string, string>): T[] {
+  if (prev === next) return next;
+  const before = new Map(prev.map((x) => [x.id, x]));
+  const kept = new Set(next.map((x) => x.id));
+  for (const x of prev) if (!kept.has(x.id)) deleted[x.id] = now;
+  return next.map((x) => (before.get(x.id) === x ? x : { ...x, updatedAt: now }));
+}
+
 /** Marks what changed so syncing can tell which copy of each thing is newest. */
 function stampChanges(prev: AppState, next: AppState): AppState {
   const now = new Date().toISOString();
-  const before = new Map(prev.tasks.map((t) => [t.id, t]));
-  const tasks = next.tasks.map((t) => (before.get(t.id) === t ? t : { ...t, updatedAt: now }));
-  const kept = new Set(next.tasks.map((t) => t.id));
   const deleted = { ...(next.deleted ?? {}) };
-  for (const t of prev.tasks) if (!kept.has(t.id)) deleted[t.id] = now;
+  const tasks = stampItems(prev.tasks, next.tasks, now, deleted);
+  const clients = stampItems(prev.clients ?? [], next.clients ?? [], now, deleted);
+  const projects = stampItems(prev.projects ?? [], next.projects ?? [], now, deleted);
   const metaChanged =
     prev.lists !== next.lists || prev.folders !== next.folders || prev.settings !== next.settings || prev.routines !== next.routines;
-  return { ...next, tasks, deleted, metaUpdatedAt: metaChanged ? now : next.metaUpdatedAt };
+  return { ...next, tasks, clients, projects, deleted, metaUpdatedAt: metaChanged ? now : next.metaUpdatedAt };
 }
 
 let onLocalChange: ((s: AppState) => void) | null = null;
@@ -373,6 +381,78 @@ export function deleteRoutine(id: string) {
   const s = getState();
   commit({ ...s, routines: (s.routines ?? []).filter((r) => r.id !== id) });
   syncRoutines();
+}
+
+/* ---------- Clients and projects ---------- */
+
+export function saveClient(c: Omit<Client, "id" | "createdAt"> & { id?: string }): Client {
+  const s = getState();
+  const clients = s.clients ?? [];
+  const existing = c.id ? clients.find((x) => x.id === c.id) : undefined;
+  if (existing) {
+    const updated = { ...existing, ...c, id: existing.id };
+    commit({ ...s, clients: clients.map((x) => (x.id === updated.id ? updated : x)) });
+    return updated;
+  }
+  const created: Client = { ...c, id: uid(), createdAt: new Date().toISOString() };
+  commit({ ...s, clients: [...clients, created] });
+  return created;
+}
+
+/** Their projects stay, just without a client. */
+export function deleteClient(id: string) {
+  const s = getState();
+  commit({
+    ...s,
+    clients: (s.clients ?? []).filter((c) => c.id !== id),
+    projects: (s.projects ?? []).map((p) => (p.clientId === id ? { ...p, clientId: null } : p)),
+  });
+}
+
+export function saveProject(p: Omit<Project, "id" | "createdAt" | "log"> & { id?: string; log?: Project["log"] }): Project {
+  const s = getState();
+  const projects = s.projects ?? [];
+  const existing = p.id ? projects.find((x) => x.id === p.id) : undefined;
+  if (existing) {
+    const updated = { ...existing, ...p, id: existing.id, log: p.log ?? existing.log };
+    // A removed part takes nothing with it: its tasks just lose the label.
+    const parts = new Set(updated.features.map((f) => f.id));
+    commit({
+      ...s,
+      projects: projects.map((x) => (x.id === updated.id ? updated : x)),
+      tasks: s.tasks.map((t) => (t.projectId === updated.id && t.featureId && !parts.has(t.featureId) ? { ...t, featureId: null } : t)),
+    });
+    return updated;
+  }
+  const created: Project = { ...p, log: p.log ?? [], id: uid(), createdAt: new Date().toISOString() };
+  commit({ ...s, projects: [...projects, created] });
+  return created;
+}
+
+/** Its to-dos stay in their lists, just without the project. */
+export function deleteProject(id: string) {
+  const s = getState();
+  commit({
+    ...s,
+    projects: (s.projects ?? []).filter((p) => p.id !== id),
+    tasks: s.tasks.map((t) => (t.projectId === id ? { ...t, projectId: null, featureId: null, doing: null } : t)),
+  });
+}
+
+export function addLogEntry(projectId: string, text: string, at = new Date().toISOString()) {
+  const s = getState();
+  commit({
+    ...s,
+    projects: (s.projects ?? []).map((p) => (p.id === projectId ? { ...p, log: [...p.log, { id: uid(), at, text }] } : p)),
+  });
+}
+
+export function deleteLogEntry(projectId: string, entryId: string) {
+  const s = getState();
+  commit({
+    ...s,
+    projects: (s.projects ?? []).map((p) => (p.id === projectId ? { ...p, log: p.log.filter((l) => l.id !== entryId) } : p)),
+  });
 }
 
 export function deleteFolder(id: string) {
