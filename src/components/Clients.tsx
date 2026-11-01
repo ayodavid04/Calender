@@ -156,11 +156,14 @@ const STAGES: ClientStage[] = ["lead", "client", "past"];
 
 export function ClientEditor({
   clientId,
+  draft,
   onClose,
   onSaved,
   onDeleted,
 }: {
   clientId?: string;
+  /** Starting values for a new client, e.g. from someone who messaged. */
+  draft?: Partial<ClientForm>;
   onClose: () => void;
   onSaved?: (c: Client) => void;
   onDeleted?: () => void;
@@ -170,7 +173,7 @@ export function ClientEditor({
   const [form, setForm] = useState<ClientForm>(() =>
     existing
       ? { name: existing.name, business: existing.business, email: existing.email, phone: existing.phone, website: existing.website, notes: existing.notes, stage: existing.stage }
-      : { name: "", business: "", email: "", phone: "", website: "", notes: "", stage: "client" },
+      : { name: "", business: "", email: "", phone: "", website: "", notes: "", stage: "client", ...draft },
   );
   const set = (patch: Partial<ClientForm>) => setForm((f) => ({ ...f, ...patch }));
   if (clientId && !existing) return null;

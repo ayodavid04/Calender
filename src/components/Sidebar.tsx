@@ -7,17 +7,28 @@ import { countFor, tagCounts } from "@/lib/views";
 import { cloudEnabled, useSync } from "@/lib/sync";
 import type { List, ViewId } from "@/lib/types";
 import { Icon } from "./Icon";
+import { isMsg, useWaitingCount, type MsgPlace } from "./Messages";
 import { useUI } from "./ui";
 
 /** The Clients screen: all projects, one client, or one project. */
 export type CrmPlace = "projects" | `client:${string}` | `project:${string}`;
-export type Place = "calendar" | "routines" | "matrix" | "focus" | CrmPlace | ViewId;
+export type Place = "calendar" | "routines" | "matrix" | "focus" | CrmPlace | MsgPlace | ViewId;
 
 export const isCrm = (p: Place): p is CrmPlace => p === "projects" || p.startsWith("client:") || p.startsWith("project:");
 
-/** Which of the three main screens a place belongs to. */
-export type Mode = "tasks" | "calendar" | "crm";
-export const modeOf = (p: Place): Mode => (p === "calendar" ? "calendar" : isCrm(p) ? "crm" : "tasks");
+/** Which of the main screens a place belongs to. */
+export type Mode = "tasks" | "calendar" | "messages" | "crm";
+export const modeOf = (p: Place): Mode => (p === "calendar" ? "calendar" : isMsg(p) ? "messages" : isCrm(p) ? "crm" : "tasks");
+
+/** The number on the Messages button: people waiting on a reply. */
+export function Badge({ n, className = "" }: { n: number; className?: string }) {
+  if (!n) return null;
+  return (
+    <span className={`absolute flex h-[16px] min-w-[16px] items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold tabular-nums text-accent-ink ${className}`}>
+      {n > 99 ? "99+" : n}
+    </span>
+  );
+}
 
 type IconName = Parameters<typeof Icon>[0]["name"];
 
@@ -42,10 +53,11 @@ export function Logo({ size = 28 }: { size?: number }) {
   );
 }
 
-/** The slim strip on the far left: switch between Tasks, Calendar and Clients. */
+/** The slim strip on the far left: switch between Tasks, Calendar, Messages and Clients. */
 export function Rail({ mode, onPick, lastView, lastCrm }: { mode: Mode; onPick: (p: Place) => void; lastView: ViewId; lastCrm: CrmPlace }) {
   const ui = useUI();
-  const item = (active: boolean, label: string, icon: IconName, onClick: () => void) => (
+  const waiting = useWaitingCount();
+  const item = (active: boolean, label: string, icon: IconName, onClick: () => void, badge = 0) => (
     <button
       onClick={onClick}
       title={label}
@@ -56,6 +68,7 @@ export function Rail({ mode, onPick, lastView, lastCrm }: { mode: Mode; onPick: 
       }`}
     >
       <Icon name={icon} size={19} />
+      <Badge n={badge} className="-right-0.5 -top-0.5" />
     </button>
   );
 
@@ -66,6 +79,7 @@ export function Rail({ mode, onPick, lastView, lastCrm }: { mode: Mode; onPick: 
       </div>
       {item(mode === "tasks", "Tasks", "tasks", () => onPick(lastView))}
       {item(mode === "calendar", "Calendar", "calendar", () => onPick("calendar"))}
+      {item(mode === "messages", "Messages", "chat", () => onPick("messages"), waiting)}
       {item(mode === "crm", "Clients", "briefcase", () => onPick(lastCrm))}
       <div className="flex-1" />
       <button

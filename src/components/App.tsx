@@ -10,6 +10,7 @@ import { CalendarView, type Jump } from "./CalendarView";
 import { CheckIn } from "./CheckIn";
 import { ClientEditor, ClientView, CrmNav } from "./Clients";
 import { Icon } from "./Icon";
+import { MessagesNav, MessagesView, ThreadView, isMsg, useWaitingCount } from "./Messages";
 import { FolderEditor, ListEditor } from "./ListEditor";
 import { Login } from "./Login";
 import { SettingsEditor } from "./Settings";
@@ -20,7 +21,7 @@ import { MoveNotice } from "./MoveNotice";
 import { ProjectEditor, ProjectsHome, ProjectView } from "./Projects";
 import { QuickAdd } from "./QuickAdd";
 import { Segmented, Sheet } from "./Sheet";
-import { ListNav, Logo, Rail, isCrm, modeOf, type CrmPlace, type Mode, type Place } from "./Sidebar";
+import { Badge, ListNav, Logo, Rail, isCrm, modeOf, type CrmPlace, type Mode, type Place } from "./Sidebar";
 import { CalendarPanel } from "./CalendarPanel";
 import { TaskEditor } from "./TaskEditor";
 import { TaskList } from "./TaskList";
@@ -39,7 +40,7 @@ type Modal =
   | { type: "project"; id?: string; clientId?: string }
   | null;
 
-const PANEL_TITLE: Record<Mode, string> = { tasks: "Tasks", calendar: "Calendar", crm: "Clients" };
+const PANEL_TITLE: Record<Mode, string> = { tasks: "Tasks", calendar: "Calendar", messages: "Messages", crm: "Clients" };
 
 const ASK_WINDOW_MS = 12 * 60 * 60 * 1000;
 
@@ -51,6 +52,11 @@ function checkinFromUrl(url: string): string | null {
 /** A tapped constant reminder opens /?ack=<task id>: that means "got it", so the nagging stops. */
 function ackFromUrl(url: string): string | null {
   return new URL(url, window.location.origin).searchParams.get("ack");
+}
+
+/** A tapped "New DM from..." opens /?dm=<thread id> on that conversation. */
+function dmFromUrl(url: string): string | null {
+  return new URL(url, window.location.origin).searchParams.get("dm");
 }
 
 export default function App() {
@@ -69,8 +75,14 @@ export default function App() {
 function Planner() {
   const state = useAppState();
   const now = useNow();
-  // Always open on Today's tasks.
-  const [place, setPlaceState] = useState<Place>("today");
+  // Always open on Today's tasks, unless a message notification was tapped.
+  const [place, setPlaceState] = useState<Place>(() => {
+    const dm = dmFromUrl(window.location.href);
+    return dm ? `dm:${dm}` : "today";
+  });
+  const waiting = useWaitingCount();
+  // Back from a conversation goes to the list it was opened from.
+  const [lastMsgList, setLastMsgList] = useState<Place>("messages");
   const [lastView, setLastView] = usePref<ViewId>("lastView", "today");
   const [lastCrm, setLastCrm] = usePref<CrmPlace>("lastCrm", "projects");
   const [modal, setModal] = useState<Modal>(() => {
@@ -155,13 +167,26 @@ function Planner() {
   const pick = (p: Place) => {
     setPlaceState(p);
     if (isCrm(p)) setLastCrm(p);
-    else if (p !== "calendar" && p !== "routines" && p !== "matrix" && p !== "focus") setLastView(p);
+    else if (isMsg(p)) {
+      if (!p.startsWith("dm:")) setLastMsgList(p);
+    } else if (p !== "calendar" && p !== "routines" && p !== "matrix" && p !== "focus") setLastView(p);
     setDrawer(false);
   };
   const pickRef = useRef(pick);
   useEffect(() => {
     pickRef.current = pick;
   });
+
+  // A message notification tapped while the app is already open.
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const onMessage = (e: MessageEvent) => {
+      const dm = e.data?.type === "open" ? dmFromUrl(e.data.url) : null;
+      if (dm) pickRef.current(`dm:${dm}`);
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, []);
 
   const ui = useMemo<UI>(
     () => ({
@@ -188,7 +213,15 @@ function Planner() {
   // On a project, the add button adds a to-do to it.
   const shownProject = safePlace.startsWith("project:") ? (state.projects ?? []).find((p) => `project:${p.id}` === safePlace) : undefined;
   const addDefaults: Draft | undefined = shownProject ? { projectId: shownProject.id, listId: shownProject.listId } : undefined;
-  const nav = mode === "crm" ? <CrmNav current={safePlace} onPick={pick} /> : <ListNav current={safePlace} onPick={pick} />;
+  const nav =
+    mode === "crm" ? (
+      <CrmNav current={safePlace} onPick={pick} />
+    ) : mode === "messages" ? (
+      <MessagesNav current={safePlace} onPick={pick} />
+    ) : (
+      <ListNav current={safePlace} onPick={pick} />
+    );
+
 
   return (
     <UIContext.Provider value={ui}>
@@ -207,6 +240,10 @@ function Planner() {
         <main className="flex min-w-0 flex-1 flex-col">
           {onCalendar ? (
             <CalendarView onMenu={() => setDrawer(true)} jump={jump} onShown={setShownDay} />
+          ) : safePlace.startsWith("dm:") ? (
+            <ThreadView key={safePlace} threadId={safePlace.slice(3)} onMenu={() => setDrawer(true)} onPick={pick} back={() => pick(lastMsgList)} />
+          ) : isMsg(safePlace) ? (
+            <MessagesView place={safePlace} onMenu={() => setDrawer(true)} onPick={pick} />
           ) : safePlace === "projects" ? (
             <ProjectsHome onMenu={() => setDrawer(true)} />
           ) : safePlace.startsWith("client:") ? (
@@ -228,16 +265,20 @@ function Planner() {
         <nav className="fixed inset-x-0 bottom-0 z-30 flex items-stretch justify-around border-t border-line bg-canvas/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
           <TabButton active={mode === "tasks"} label="Tasks" icon="tasks" onClick={() => pick(lastView)} />
           <TabButton active={onCalendar} label="Calendar" icon="calendar" onClick={() => pick("calendar")} />
+          <TabButton active={mode === "messages"} label="Messages" icon="chat" onClick={() => pick("messages")} badge={waiting} />
           <TabButton active={mode === "crm"} label="Clients" icon="briefcase" onClick={() => pick(safeCrm)} />
           <TabButton active={false} label="Settings" icon="settings" onClick={() => ui.openSettings()} />
         </nav>
-        <button
-          onClick={() => ui.openQuickAdd(addDefaults)}
-          className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-30 flex h-[52px] w-[52px] items-center justify-center rounded-full bg-accent text-accent-ink shadow-[0_6px_20px_rgba(47,91,216,0.35)] transition-transform duration-300 active:scale-95 md:hidden"
-          aria-label="Add task"
-        >
-          <Icon name="plus" size={24} />
-        </button>
+        {/* Not on Messages, where it would sit over the conversation. "Add follow-up" is there instead. */}
+        {mode !== "messages" && (
+          <button
+            onClick={() => ui.openQuickAdd(addDefaults)}
+            className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-30 flex h-[52px] w-[52px] items-center justify-center rounded-full bg-accent text-accent-ink shadow-[0_6px_20px_rgba(47,91,216,0.35)] transition-transform duration-300 active:scale-95 md:hidden"
+            aria-label="Add task"
+          >
+            <Icon name="plus" size={24} />
+          </button>
+        )}
 
         {drawer && (
           <div className="fixed inset-0 z-40 md:hidden">
@@ -308,13 +349,28 @@ function Planner() {
   );
 }
 
-function TabButton({ active, label, icon, onClick }: { active: boolean; label: string; icon: "calendar" | "tasks" | "briefcase" | "settings"; onClick: () => void }) {
+function TabButton({
+  active,
+  label,
+  icon,
+  onClick,
+  badge = 0,
+}: {
+  active: boolean;
+  label: string;
+  icon: "calendar" | "tasks" | "chat" | "briefcase" | "settings";
+  onClick: () => void;
+  badge?: number;
+}) {
   return (
     <button
       onClick={onClick}
       className={`flex flex-1 flex-col items-center gap-[3px] pb-1.5 pt-2 text-[10.5px] font-medium transition-colors ${active ? "text-ink" : "text-muted"}`}
     >
-      <Icon name={icon} size={21} className={active ? "text-accent" : ""} />
+      <span className="relative">
+        <Icon name={icon} size={21} className={active ? "text-accent" : ""} />
+        <Badge n={badge} className="-right-2.5 -top-1" />
+      </span>
       {label}
     </button>
   );
