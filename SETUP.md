@@ -48,3 +48,46 @@ Every minute, a small job on Netlify (`netlify/functions/send-reminders.mts`) lo
 sends whatever is due: 1 hour, 30, 15 and 5 minutes before (change these in Settings, or per task),
 and "Did you do it?" when a flexible task ends, asked again up to 3 times. Tapping it opens the app on
 the Done / Not done / Won't do screen.
+
+## Part 3: Instagram and Facebook messages
+
+DMs to Travinyx on Instagram and Facebook show up under **Messages** in the planner and buzz your phone.
+To reply, tap **Open in Instagram** (or Messenger); what you send there shows up in the planner too.
+
+**First, in the planner:** the database change in `supabase/schema.sql` (the Messages section) has to be run
+once, and the new version deployed. Then on your iPhone, open Planner from the home screen icon >
+**Settings** > **Turn on notifications** > **Send a test**. No phone is signed up for notifications right now.
+
+**Then in Meta, one step at a time.** Never paste a token or secret into the chat; they only go into Vercel.
+
+1. **Instagram:** make Travinyx a Professional account and link it to the Travinyx Facebook Page. Then in
+   Instagram: Settings > Messages and story replies > Connected tools > turn on **Allow access to messages**.
+2. **Business portfolio** (business.facebook.com > Settings > Accounts): check the Travinyx Page and the
+   Instagram account are both in your Travinyx business portfolio.
+3. **developers.facebook.com** > My Apps > **Create app**. Pick the Messenger use case ("engage with customers
+   on Messenger") and add the Instagram messaging one; link it to the Travinyx business portfolio.
+4. **Two values into Vercel** (davids-planner > Settings > Environment Variables, Production):
+   - `META_VERIFY_TOKEN`: a long random phrase you make up (your password manager can make one).
+   - `META_APP_SECRET`: in the Meta app, App settings > Basic > App secret > Show.
+   Then the planner is redeployed so it can see them.
+5. **Messenger webhook:** in the app's Messenger settings, Webhooks > Callback URL
+   `https://davids-planner.vercel.app/api/meta/webhook`, Verify token = the phrase from step 4 > Verify and
+   save. Tick the fields **messages** and **message_echoes** (echoes are what you send, so the planner knows
+   you replied).
+6. **Page token and subscription:** same screen, generate an access token for the Travinyx Page and put it in
+   Vercel as `META_PAGE_TOKEN` (that's how the planner gets names). Add the Page subscription with
+   **messages** and **message_echoes**.
+7. **Instagram webhook:** in the Instagram messaging setup, connect the Travinyx Instagram account, use the
+   same Callback URL and Verify token, and tick **messages** (Instagram sends your replies on that one too).
+8. **Test:** press **Test** next to `messages`. Within seconds it's under Messages in the planner
+   ("Instagram user" or "Messenger user") and your phone buzzes.
+9. **A real DM:** while the app is in Development mode, Meta only passes on messages from people with a role
+   on the app. To hear from everyone, App settings > Basic: Privacy policy URL `https://travinyx.com/privacy`,
+   a category and an icon, then **Go live**. Send a DM from an account with no role on the app.
+10. If step 9's DM never arrives: Meta's own pages disagree on whether your own Page needs Advanced Access
+    (App Review, which needs Business Verification) for messages from the public. That's the next thing to
+    apply for if so.
+
+Names: Instagram names and @handles come through with the Page token. Messenger names need Meta's
+"Business Asset User Profile Access" (App Review), so until then those show as "Messenger user"; Make client
+lets you type the name.

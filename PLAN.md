@@ -36,6 +36,15 @@ Must cost £0 to run.
   older copy of the app can't wipe them. Logic in `src/lib/projects.ts`; Kash Motors added by
   `scripts/add-kash.mjs`. Next agreed steps: money per client, then a public book-a-call page, then sprint
   and phase views.
+- **Messages (DM inbox v1)** (1 Nov 2026): Instagram and Facebook Messenger DMs to Travinyx land in a Messages
+  screen and push to the phone. Meta posts to `src/app/api/meta/webhook/route.ts`; the signature check and
+  parsing are in `src/server/meta/webhook.ts` (no dependencies, so it can move to the client office product's
+  edge functions); `src/server/meta/store.ts` files messages once per Meta id and sends the push. Messages
+  live in their own tables (`inbox_threads`, `inbox_messages`), never in `app_state`. Screen in
+  `src/components/Messages.tsx`: Open in Instagram/Messenger to reply, Make client, Add follow-up (a normal
+  task), Mark as lead, Archive. Setup steps in `SETUP.md` Part 3. Not in v1: replying from the planner
+  (Send API, 24-hour window) and WhatsApp (Cloud API coexistence through a provider). Later: a front desk
+  agent that drafts replies, draft mode first.
 
 ---
 

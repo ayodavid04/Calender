@@ -221,7 +221,7 @@ export function ThreadView({ threadId, onMenu, onPick, back }: { threadId: strin
             <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[12.5px] text-muted">
               <ChannelTag channel={thread.channel} />
               {thread.username && <span>@{thread.username}</span>}
-              {client && thread.name && <span>{thread.name}</span>}
+              {client && thread.name && thread.name !== name && <span>{thread.name}</span>}
               {thread.status === "lead" && <span className="font-medium text-warn">Lead</span>}
               {thread.status === "archived" && <span>Archived</span>}
             </p>
@@ -229,8 +229,9 @@ export function ThreadView({ threadId, onMenu, onPick, back }: { threadId: strin
         }
       />
 
-      <div className="mx-auto w-full max-w-[840px] px-4 pb-3 md:px-10">
-        <div className="flex flex-wrap gap-1.5">
+      <div className="mx-auto w-full max-w-[840px] pb-3 md:px-10">
+        {/* One row that scrolls sideways on a phone, so the conversation keeps the screen. */}
+        <div className="flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] md:flex-wrap md:px-0 [&>*]:shrink-0">
           <a href={replyLink(thread)} target="_blank" rel="noopener noreferrer" className={primaryButton}>
             <Icon name="external" size={15} /> Open in {CHANNEL_NAMES[thread.channel]}
           </a>
@@ -260,7 +261,7 @@ export function ThreadView({ threadId, onMenu, onPick, back }: { threadId: strin
             <Icon name="archive" size={15} /> {thread.status === "archived" ? "Move back" : "Archive"}
           </button>
         </div>
-        {problem && <p className="mt-2 text-[12.5px] text-danger">Couldn&apos;t save that: {problem}</p>}
+        {problem && <p className="mt-2 px-4 text-[12.5px] text-danger md:px-0">Couldn&apos;t save that: {problem}</p>}
       </div>
 
       <div className="thin-scroll flex-1 overflow-y-auto border-t border-line px-4 pb-32 pt-4 md:px-10 md:pb-10">
