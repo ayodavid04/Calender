@@ -44,3 +44,34 @@ describe("home screen widget", () => {
     expect(t).toMatchObject({ title: "Call Gaz", day: "2026-10-09", time: "15:00", listId: "trav", priority: 3, status: "todo" });
   });
 });
+
+describe("widget: progress and challenge", () => {
+  const day = "2026-11-18";
+  const lists = [
+    { id: "trav", name: "Travinyx", color: "#2f5bd8", folderId: null, order: 0 },
+    { id: "h", name: "75 Hard", color: "#d9480f", folderId: null, order: 1 },
+  ];
+  const s = (tasks: AppState["tasks"]): AppState => ({ tasks, lists, folders: [], settings: DEFAULT_SETTINGS });
+  const end = newTaskFor("e", "75 Hard: Day 75, finished", "2027-01-29", "20:00", 15, { listId: "h", kind: "fixed", countdown: true });
+  const check = newTaskFor("m", "Morning check", day, "08:00", 10, { listId: "h", status: "done" });
+  const gym = newTaskFor("g", "Gym A: push", day, "08:15", 75, {
+    listId: "h",
+    checklist: [
+      { id: "0", text: "Bench", done: true },
+      { id: "1", text: "OHP", done: false },
+    ],
+  });
+  const work = newTaskFor("w", "Job applications", day, "11:30", 60, { listId: "trav" });
+
+  it("counts the challenge day and today's ticks in its list", () => {
+    const w = widgetData(s([end, check, gym, work]), day, "08:30", iso);
+    expect(w.challenge).toEqual({ name: "75 Hard", day: 3, of: 75, done: 1, total: 2 });
+    expect([w.doneToday, w.totalToday]).toEqual([1, 3]);
+    expect(w.now).toMatchObject({ title: "Gym A: push", steps: { done: 1, total: 2 }, endAt: "2026-11-18T09:30:00Z" });
+  });
+
+  it("shows days to go before the challenge starts", () => {
+    const w = widgetData(s([end]), "2026-11-14", "12:00", iso);
+    expect(w.challenge?.day).toBe(-1);
+  });
+});

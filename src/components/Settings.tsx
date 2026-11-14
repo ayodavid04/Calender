@@ -243,7 +243,7 @@ function WidgetSection({ widgetKey, onKey }: { widgetKey: string | null; onKey: 
       <h3 className="font-display mb-3 mt-7 text-[14px] font-semibold">Phone widget and quick add</h3>
       <Field
         label="Home screen widget"
-        hint="Shows what's on now and next. Tap it to add a task. Uses the free Scriptable app from the App Store."
+        hint="Home and lock screen: what's on now with a live countdown, what's next, and today's progress. Uses the free Scriptable app from the App Store."
       >
         <div className="flex flex-wrap items-center gap-2">
           <button className={outlineButton} onClick={() => copy("script", widgetScript(window.location.origin, widgetKey ?? makeKey()))}>
@@ -263,8 +263,10 @@ function WidgetSection({ widgetKey, onKey }: { widgetKey: string | null; onKey: 
         </div>
         <ol className="mt-3 list-decimal space-y-1 pl-5 text-[13px] leading-relaxed text-ink-2">
           <li>Install Scriptable, open it, tap +, paste, and name it Planner.</li>
-          <li>Hold the home screen, tap Edit, Add Widget, Scriptable, and pick small or medium.</li>
-          <li>Hold the new widget, Edit Widget, Script: Planner. Leave When Interacting on Run Script.</li>
+          <li>Hold the home screen, tap Edit, Add Widget, Scriptable, and pick small, medium or large.</li>
+          <li>Hold the new widget, Edit Widget, Script: Planner. Tapping it opens the planner.</li>
+          <li>Lock screen: hold the lock screen, Customise, Lock Screen, tap the widget row, add Scriptable (the wide one, the round one, or the line above the clock), tap it and pick Planner.</li>
+          <li>To add a task, run Planner in Scriptable, or from Siri or the Action button.</li>
         </ol>
         <p className="mt-2 text-[12px] leading-relaxed text-muted">
           Say &quot;Hey Siri, Planner&quot; or set the Action button to the Planner script to add a task without opening anything. Turn off

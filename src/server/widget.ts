@@ -10,14 +10,41 @@ export interface WidgetItem {
   list: string;
   color: string;
   locked: boolean;
+  /** Start and end as ISO times, so the widget can count down live. */
+  startAt?: string;
+  endAt?: string;
+  /** Ticks inside the slot, e.g. a gym session's exercises. */
+  steps?: { done: number; total: number };
 }
 
 export interface WidgetData {
   now: WidgetItem | null;
   next: WidgetItem[];
   left: number;
+  /** Today's timed things: how many are ticked off out of how many. */
+  doneToday?: number;
+  totalToday?: number;
+  /** A challenge with a countdown, e.g. 75 Hard: which day it is and today's progress in its list. */
+  challenge?: { name: string; day: number; of: number; done: number; total: number } | null;
   /** When the widget should ask again: the next start or end, as an ISO time. */
   refreshAt: string | null;
+}
+
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 864e5);
+
+/**
+ * "75 Hard" from a countdown task like "75 Hard: Day 75, finished" on the last day:
+ * day N of 75, plus how much of today's 75 Hard list is ticked.
+ */
+function challengeFor(state: AppState, day: string): WidgetData["challenge"] {
+  const end = state.tasks.find((t) => t.countdown && t.day && /^(.+?):\s*Day (\d+)\b/i.test(t.title) && t.day >= day);
+  if (!end) return null;
+  const [, name, of] = end.title.match(/^(.+?):\s*Day (\d+)\b/i)!;
+  const total = Number(of);
+  const n = total - daysBetween(day, end.day!);
+  const list = state.lists.find((l) => l.name.toLowerCase() === name.toLowerCase());
+  const mine = list ? state.tasks.filter((t) => t.listId === list.id && t.day === day && t.time && !t.countdown) : [];
+  return { name, day: n, of: total, done: mine.filter((t) => t.status === "done").length, total: mine.length };
 }
 
 /** Wall-clock day and time in `tz` right now, e.g. { day: "2026-10-08", time: "14:05" }. */
@@ -57,6 +84,9 @@ export function widgetData(state: AppState, day: string, time: string, toUtcIso:
       list: (t.listId && lists.get(t.listId)?.name) || "Inbox",
       color: (t.listId && lists.get(t.listId)?.color) || "#8a847b",
       locked: t.kind === "fixed",
+      startAt: toUtcIso(t.day!, t.time!),
+      endAt: toUtcIso(e.day, e.time),
+      ...(t.checklist?.length ? { steps: { done: t.checklist.filter((c) => c.done).length, total: t.checklist.length } } : {}),
     };
   };
   const key = (d: string, tm: string) => `${d} ${tm}`;
@@ -70,13 +100,17 @@ export function widgetData(state: AppState, day: string, time: string, toUtcIso:
   const current = running[running.length - 1] ?? null;
   const upcoming = timed.filter((t) => key(t.day!, t.time!) > nowKey);
   const left = timed.filter((t) => t.day === day && key(endOf(t).day, endOf(t).time) > nowKey).length;
+  const todays = state.tasks.filter((t) => t.day === day && t.time && t.status !== "wont" && !t.countdown);
 
   const times = [...(current ? [key(endOf(current).day, endOf(current).time)] : []), ...(upcoming[0] ? [key(upcoming[0].day!, upcoming[0].time!)] : [])].sort();
   const soonest = times[0];
   return {
     now: current ? item(current) : null,
-    next: upcoming.slice(0, 3).map(item),
+    next: upcoming.slice(0, 5).map(item),
     left,
+    doneToday: todays.filter((t) => t.status === "done").length,
+    totalToday: todays.length,
+    challenge: challengeFor(state, day),
     refreshAt: soonest ? toUtcIso(soonest.slice(0, 10), soonest.slice(11)) : null,
   };
 }
