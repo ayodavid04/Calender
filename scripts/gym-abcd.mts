@@ -25,38 +25,50 @@ const original = JSON.stringify(rows[0].data);
 const data = rows[0].data as AppState;
 const now = new Date().toISOString();
 
-type W = { title: string; focus: string; steps: string[]; muscles: string[]; legs: string };
+// A and B are the heavy strength days (4x4 on the big lifts); C and D are lighter muscle-growth days.
+type W = { title: string; focus: string; steps: string[]; muscles: string[]; legs: string; log: string };
+const WARM = "Warm-up: 5 min skipping + arm circles and band pull-aparts";
+const RAMP = "Ramp-up before the first lift (doesn't count): bar x 10, 50% x 5, 70% x 3, 85% x 1";
+const HEAVY_LOG =
+  "STRENGTH DAY. 4x4 at a weight you could do 5 or 6 times, rest 2 to 3 min. Got all 16 reps clean? Add 2.5 kg next time. " +
+  "Second big lift: 2 ramp sets (60% x 3, 80% x 1), shoulders are already warm. Log weight x reps in the notes.";
+const LIGHT_LOG =
+  "MUSCLE GROWTH DAY. Lighter weight, 10 to 15 reps, slow on the way down, stop 1 or 2 reps short of failure, rest 60 to 90 s. " +
+  "No ramp sets needed: make the first set of each exercise a bit lighter. Log weight x reps in the notes.";
 const WORKOUTS: W[] = [
   {
-    title: "Gym A: push",
-    focus: "Chest, front and side delts, triceps.",
-    steps: ["Incline dumbbell press, 3 to 4 sets of 6 to 8", "Overhead press, 3 sets of 6 to 8", "Dips or cable fly, 3 sets of 10 to 12", "Lateral raises, 3 sets of 12 to 15", "Triceps pushdown, 3 sets of 10 to 12"],
+    title: "Gym A: push (heavy)",
+    focus: "Strength: chest, shoulders, triceps.",
+    steps: [WARM, RAMP, "Bench press, 4x4 heavy", "Overhead press, 4x4 heavy", "Weighted dips, 3x5", "Close-grip bench or heavy pushdown, 3x6", "Lateral raises, 2x12 (light)"],
     muscles: ["chest", "shoulders", "triceps"],
     legs: "Squats or leg press, 2 to 3 sets, leave 2 reps in the tank",
+    log: HEAVY_LOG,
   },
   {
-    title: "Gym B: pull",
-    focus: "Lats, upper back, rear delts, biceps.",
-    steps: ["Pull-ups or lat pulldown, 3 to 4 sets of 6 to 8", "Barbell or dumbbell row, 3 sets of 6 to 8", "Face pulls, 3 sets of 12 to 15", "Barbell or EZ curl, 3 sets of 8 to 10"],
+    title: "Gym B: pull (heavy)",
+    focus: "Strength: back, biceps, rear delts.",
+    steps: [WARM, RAMP, "Weighted pull-ups or heavy pulldown, 4x4", "Barbell row, 4x4 heavy", "Heavy dumbbell row, 3x5 each arm", "Barbell curl, 3x6", "Face pulls, 2x15 (light, for the shoulders)"],
     muscles: ["back", "biceps", "rear delts"],
     legs: "Romanian deadlifts, 2 to 3 sets, leave 2 reps in the tank",
+    log: HEAVY_LOG,
   },
   {
-    title: "Gym C: chest + back",
-    focus: "Extra chest and back with different exercises from A and B.",
-    steps: ["Flat bench or machine press, 3 sets of 6 to 8 (heavy)", "Chest-supported row, 3 sets of 6 to 8 (heavy)", "Cable fly, 2 sets of 12 to 15", "Close or neutral grip pulldown, 2 sets of 10 to 12", "Top-up: lateral raises + triceps, 2 sets each (keeps shoulders and triceps inside 3 days)"],
+    title: "Gym C: chest + back (growth)",
+    focus: "Muscle growth: chest and back, different exercises from A and B.",
+    steps: [WARM, "Incline dumbbell press, 3x10 to 12", "Seated cable row, 3x10 to 12", "Pec fly or cable fly, 3x12 to 15", "Lat pulldown, 3x10 to 12", "Top-up: lateral raises + triceps, 2x12 to 15 each (keeps shoulders and triceps inside 3 days)"],
     muscles: ["chest", "back", "shoulders", "triceps"],
     legs: "Squats or leg press, 2 to 3 sets, leave 2 reps in the tank",
+    log: LIGHT_LOG,
   },
   {
-    title: "Gym D: arms + shoulders",
-    focus: "Biceps, triceps, side and rear delts.",
-    steps: ["Seated dumbbell shoulder press, 3 sets of 8 to 10", "Lateral raises, 3 sets of 12 to 15", "Rear delt fly, 2 sets of 12 to 15", "Incline or hammer curls, 3 sets of 10 to 12", "Overhead triceps extension, 3 sets of 10 to 12", "Top-up: cable row, 2 light sets (keeps back inside 3 days)"],
+    title: "Gym D: arms + shoulders (growth)",
+    focus: "Muscle growth: biceps, triceps, side and rear delts.",
+    steps: [WARM, "Seated dumbbell shoulder press, 3x10 to 12", "Lateral raises, 3x12 to 15", "Rear delt fly, 3x15", "Incline or hammer curls, 3x10 to 12", "Overhead triceps extension, 3x10 to 12", "Top-up: cable row, 2x12 light (keeps back inside 3 days)"],
     muscles: ["shoulders", "rear delts", "biceps", "triceps", "back"],
     legs: "Romanian deadlifts, 2 to 3 sets, leave 2 reps in the tank",
+    log: LIGHT_LOG,
   },
 ];
-const LOG = "Log weight x reps next to each exercise in the notes. First two exercises heavy, the rest for the pump. Beat last time by a rep or a bit of weight.";
 
 const sessions = data.tasks
   .filter((t) => t.status === "todo" && /^Gym(: push|: pull| [A-D]:)/.test(t.title) && !t.routineId && (t.day ?? "") >= "2026-11-16")
@@ -69,7 +81,7 @@ sessions.forEach((t, i) => {
   const legs = dow === 1 || dow === 6; // Mon and Sat only: padel Tue, boxing Wed, football Thu
   const slot = dow === 2 ? "Workout 2, after padel." : dow === 4 ? "Workout 2, after football, so no legs today." : "Workout 1.";
   t.title = w.title;
-  t.notes = `${w.focus} 45 minutes minimum. ${slot}\nNext gym day: ${next.title}. If you miss one, do the next one in the order; don't skip ahead.\n${LOG}`;
+  t.notes = `${w.focus} 45 minutes minimum. ${slot}\nNext gym day: ${next.title}. If you miss one, do the next one in the order; don't skip ahead.\n${w.log}`;
   t.checklist = [...w.steps, ...(legs ? [w.legs] : [])].map((text, k) => ({ id: `${k}`, text, done: false }));
   t.updatedAt = now;
 });
