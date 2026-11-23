@@ -58,7 +58,8 @@ export async function runReminders(now = Date.now()) {
     return { skipped: "Supabase isn't connected yet" };
   }
   const db = serviceClient();
-  const { data: rows, error } = await db.from("app_state").select("user_id, data");
+  // Only the tasks near today, never the whole document: this runs every minute (see supabase/slim.sql).
+  const { data: rows, error } = await db.rpc("planner_slim", { p_days_back: 1, p_days_ahead: 1, p_countdown_ahead: 31 });
   if (error) throw error;
 
   let sent = 0;

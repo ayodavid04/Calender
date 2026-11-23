@@ -10,7 +10,9 @@ async function findUser(req: Request) {
   const key = new URL(req.url).searchParams.get("key") ?? "";
   if (key.length < 32) return null;
   const db = serviceClient();
-  const { data, error } = await db.from("app_state").select("user_id, data").eq("data->settings->>widgetKey", key).maybeSingle();
+  // The desk widget polls every minute, so read the slim slice (today and tomorrow), not the whole document.
+  const { data: rows, error } = await db.rpc("planner_slim", { p_widget_key: key, p_days_back: 1, p_days_ahead: 1 });
+  const data = (rows as { user_id: string; data: AppState }[] | null)?.[0];
   if (error || !data) return null;
   const state = data.data as AppState;
   return { db, userId: data.user_id as string, state: { ...state, settings: { ...DEFAULT_SETTINGS, ...state.settings } } };

@@ -55,8 +55,8 @@ for (const t of data.tasks) {
 const oldCount = drop.size;
 
 // 2. Skipping on non-sport days.
-const skip = data.routines.find((r) => r.active && r.title === "Outside: zone 2 skipping + walk")!;
-const walk = data.routines.find((r) => r.active && r.title === "Long walk outside (60 min)")!;
+const skip = data.routines!.find((r) => r.active && r.title === "Outside: zone 2 skipping + walk")!;
+const walk = data.routines!.find((r) => r.active && r.title === "Long walk outside (60 min)")!;
 if (!skip || !walk) throw new Error("skipping or long walk routine not found");
 skip.freq = { type: "days", days: [1, 5, 6] }; // Mon, Fri, Sat at 16:30
 // Sunday's long walk becomes Sunday's skipping, same 11:00 slot.
@@ -66,7 +66,7 @@ Object.assign(walk, {
   checklist: skip.checklist,
   notes: skip.notes,
 });
-data.routines.push({
+data.routines!.push({
   ...skip,
   id: randomUUID(),
   title: "Outside: 45 min brisk walk",
