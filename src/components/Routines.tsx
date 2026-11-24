@@ -45,7 +45,7 @@ export function RoutinesView({ onMenu }: { onMenu: () => void }) {
         </button>
       </header>
 
-      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-32 md:px-10 md:pb-10">
+      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] md:px-10 md:pb-10">
         <div className="mx-auto max-w-[760px]">
           <p className="mb-6 max-w-[560px] text-[13.5px] leading-relaxed text-muted">
             The things your week is built on. Each one goes on your calendar for the next two weeks, at its ideal time when

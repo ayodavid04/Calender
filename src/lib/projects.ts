@@ -65,6 +65,17 @@ export function doneSoFar(project: Project, tasks: Task[]): LogLine[] {
 }
 
 /** Projects in the order they're shown: in progress first, finished last. */
+/** Project colours: deliberately not the list colours, so a project never looks like a list. */
+export const PROJECT_COLORS = ["#7a4fc9", "#2f8f7a", "#c98219", "#b8476e", "#3a8fb7", "#c4622d", "#4f9a55", "#8a847b"];
+
+/** A project's own colour, or a different one from the palette for each project (oldest first). */
+export function projectColor(p: Project, all: Project[]): string {
+  if (p.color) return p.color;
+  const order = [...all].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : 1));
+  const i = Math.max(0, order.findIndex((x) => x.id === p.id));
+  return PROJECT_COLORS[i % PROJECT_COLORS.length];
+}
+
 export function sortProjects(projects: Project[]): Project[] {
   const rank: Record<Project["status"], number> = { active: 0, planning: 1, paused: 2, done: 3 };
   return [...projects].sort((a, b) => rank[a.status] - rank[b.status] || (a.createdAt < b.createdAt ? -1 : 1));

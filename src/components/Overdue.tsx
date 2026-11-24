@@ -30,7 +30,7 @@ export function OverdueView() {
         <span className="text-[13px] text-muted">{matters.length + old.length} in total</span>
       </header>
 
-      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-32 md:px-10 md:pb-10">
+      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] md:px-10 md:pb-10">
         <div className="mx-auto grid max-w-[1100px] grid-cols-1 gap-5 md:grid-cols-[1.2fr_0.8fr]">
           <section>
             <h2 className="mb-2.5 flex items-baseline gap-2 text-[14.5px] font-semibold">

@@ -164,7 +164,8 @@ function Planner() {
   const gone = (p: Place) =>
     (p.startsWith("list:") && !state.lists.some((l) => `list:${l.id}` === p)) ||
     (p.startsWith("client:") && !(state.clients ?? []).some((c) => `client:${c.id}` === p)) ||
-    (p.startsWith("project:") && !(state.projects ?? []).some((x) => `project:${x.id}` === p));
+    // "project:<id>" or "project:<id>/<part id>" (a part picked in the sidebar).
+    (p.startsWith("project:") && !(state.projects ?? []).some((x) => x.id === p.slice(8).split("/")[0]));
   const safePlace: Place = gone(place) ? (isCrm(place) ? "projects" : "home") : place;
   const safeCrm: CrmPlace = gone(lastCrm) ? "projects" : lastCrm;
 
@@ -217,7 +218,7 @@ function Planner() {
   const mode = modeOf(safePlace);
   const onCalendar = mode === "calendar";
   // On a project, the add button adds a to-do to it.
-  const shownProject = safePlace.startsWith("project:") ? (state.projects ?? []).find((p) => `project:${p.id}` === safePlace) : undefined;
+  const shownProject = safePlace.startsWith("project:") ? (state.projects ?? []).find((p) => p.id === safePlace.slice(8).split("/")[0]) : undefined;
   const addDefaults: Draft | undefined = shownProject ? { projectId: shownProject.id, listId: shownProject.listId } : undefined;
   const nav = mode === "messages" ? <MessagesNav current={safePlace} onPick={pick} /> : <CrmNav current={safePlace} onPick={pick} />;
 
@@ -252,7 +253,7 @@ function Planner() {
           ) : safePlace.startsWith("client:") ? (
             <ClientView key={safePlace} clientId={safePlace.slice(7)} onMenu={() => setDrawer(true)} />
           ) : safePlace.startsWith("project:") ? (
-            <ProjectView key={safePlace} projectId={safePlace.slice(8)} onMenu={() => setDrawer(true)} />
+            <ProjectView key={safePlace} projectId={safePlace.slice(8).split("/")[0]} initialPart={safePlace.slice(8).split("/")[1] ?? null} onMenu={() => setDrawer(true)} />
           ) : safePlace === "routines" ? (
             <RoutinesView onMenu={() => setDrawer(true)} />
           ) : safePlace === "matrix" ? (

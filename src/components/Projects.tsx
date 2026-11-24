@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { addLogEntry, addProjectLink, deleteLogEntry, deleteProject, deleteProjectLink, saveProject, toggleDone, uid, updateTask, useAppState } from "@/lib/store";
 import { fmtDay, fmtDayLong, todayYmd, ymd } from "@/lib/dates";
-import { COLUMNS, STATUS_NAMES, columnOf, doneSoFar, moveToColumn, nextUp, progress, projectTasks, sortProjects, type Column } from "@/lib/projects";
+import { COLUMNS, PROJECT_COLORS, STATUS_NAMES, columnOf, doneSoFar, moveToColumn, nextUp, progress, projectColor, projectTasks, sortProjects, type Column } from "@/lib/projects";
 import type { Client, Feature, NoteKind, Project, ProjectMethod, ProjectStatus, Task } from "@/lib/types";
 import { Field, Segmented, Sheet, ghostButton, inputClass, primaryButton } from "./Sheet";
 import { Icon } from "./Icon";
@@ -102,7 +102,7 @@ export function ProjectsHome({ onMenu }: { onMenu: () => void }) {
           <Icon name="plus" size={15} /> New project
         </button>
       </Header>
-      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-32 md:px-10 md:pb-10">
+      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] md:px-10 md:pb-10">
         <div className="mx-auto max-w-[1040px]">
           {projects.length === 0 && (
             <div className="mt-20 text-center">
@@ -150,12 +150,15 @@ export function ProjectsHome({ onMenu }: { onMenu: () => void }) {
 
 type Tab = "board" | "parts" | "log";
 
-export function ProjectView({ projectId, onMenu }: { projectId: string; onMenu: () => void }) {
+/** `initialPart` comes from picking a part under the project in the sidebar: it opens the board on that part. */
+export function ProjectView({ projectId, initialPart = null, onMenu }: { projectId: string; initialPart?: string | null; onMenu: () => void }) {
   const state = useAppState();
   const ui = useUI();
   const project = (state.projects ?? []).find((p) => p.id === projectId);
-  const [tab, setTab] = usePref<Tab>("projectTab", "board");
-  const [part, setPart] = useState<string | null>(null);
+  const [savedTab, setTab] = usePref<Tab>("projectTab", "board");
+  const [pickedTab, setPickedTab] = useState(false);
+  const tab: Tab = initialPart && !pickedTab ? "board" : savedTab;
+  const [part, setPart] = useState<string | null>(initialPart);
   if (!project) return null;
 
   const client = project.clientId ? (state.clients ?? []).find((c) => c.id === project.clientId) : undefined;
@@ -172,9 +175,10 @@ export function ProjectView({ projectId, onMenu }: { projectId: string; onMenu: 
         </button>
       </Header>
 
-      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-32 md:px-10 md:pb-10">
+      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] md:px-10 md:pb-10">
         <div className="mx-auto max-w-[1040px]">
           <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-ink-2">
+            <span className="h-[11px] w-[11px] shrink-0 rounded-full" style={{ background: projectColor(project, state.projects ?? []) }} aria-hidden />
             {client ? (
               <button onClick={() => ui.go(`client:${client.id}`)} className="flex items-center gap-1.5 font-medium text-ink hover:text-accent">
                 <Icon name="user" size={14} className="text-muted" />
@@ -209,7 +213,10 @@ export function ProjectView({ projectId, onMenu }: { projectId: string; onMenu: 
             ] as { value: Tab; label: string }[]).map((t) => (
               <button
                 key={t.value}
-                onClick={() => setTab(t.value)}
+                onClick={() => {
+                  setPickedTab(true);
+                  setTab(t.value);
+                }}
                 aria-current={tab === t.value ? "page" : undefined}
                 className={`-mb-px border-b-2 pb-2 text-[13.5px] font-medium transition-colors ${tab === t.value ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"}`}
               >
@@ -772,7 +779,7 @@ export function ProjectEditor({
   const defaultList = state.lists.find((l) => l.name.toLowerCase() === "travinyx")?.id ?? null;
   const [form, setForm] = useState<ProjectForm>(() =>
     existing
-      ? { clientId: existing.clientId, name: existing.name, notes: existing.notes, status: existing.status, start: existing.start, due: existing.due, listId: existing.listId, features: existing.features, method: existing.method ?? "kanban" }
+      ? { clientId: existing.clientId, name: existing.name, notes: existing.notes, status: existing.status, start: existing.start, due: existing.due, listId: existing.listId, features: existing.features, method: existing.method ?? "kanban", color: existing.color }
       : { clientId: clientId ?? null, name: "", notes: "", status: "active", start: todayYmd(), due: null, listId: clientId ? defaultList : null, features: [], method: "kanban" },
   );
   const clients = state.clients ?? [];
@@ -873,6 +880,24 @@ export function ProjectEditor({
             onChange={(method) => set({ method })}
             options={(["kanban", "stages", "list"] as ProjectMethod[]).map((m) => ({ value: m, label: METHOD_NAMES[m] }))}
           />
+        </Field>
+        <Field label="Colour" hint="Its dot in the sidebar, on Priorities and on Home.">
+          <div className="flex flex-wrap gap-2">
+            {PROJECT_COLORS.map((c) => {
+              const shown = form.color ?? (existing ? projectColor(existing, state.projects ?? []) : projectColor({ id: "new", createdAt: "9999" } as Project, [...(state.projects ?? []), { id: "new", createdAt: "9999" } as Project]));
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => set({ color: c })}
+                  aria-label={`Colour ${c}`}
+                  aria-pressed={shown === c}
+                  className={`h-7 w-7 rounded-full transition-transform ${shown === c ? "scale-110 ring-2 ring-ink ring-offset-2 ring-offset-surface" : "hover:scale-105"}`}
+                  style={{ background: c }}
+                />
+              );
+            })}
+          </div>
         </Field>
         <Field label="Status">
           <Segmented className="w-full" value={form.status} onChange={(status) => set({ status })} options={STATUSES.map((s) => ({ value: s, label: STATUS_NAMES[s] }))} />

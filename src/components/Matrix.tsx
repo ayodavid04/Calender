@@ -5,9 +5,10 @@ import { findTime, toggleDone, updateTask, useAppState } from "@/lib/store";
 import { fmtDay, fmtDuration, fmtTime, todayYmd } from "@/lib/dates";
 import { oldBlockIds, scheduleBlockIds } from "@/lib/home";
 import { BOXES, buildMatrix, moveToBox, type Box } from "@/lib/matrix";
+import { projectColor, sortProjects } from "@/lib/projects";
 import type { Task } from "@/lib/types";
 import { Icon } from "./Icon";
-import { INBOX_COLOR, useNow, useUI } from "./ui";
+import { INBOX_COLOR, useNow, usePref, useUI } from "./ui";
 
 const BOX_TONE: Record<Box, string> = {
   do: "var(--danger)",
@@ -32,11 +33,19 @@ export function MatrixView() {
   const today = todayYmd(new Date(now));
   // Old blocks, routine slots and repeating sessions are schedule, not priorities.
   const old = useMemo(() => new Set([...oldBlockIds(state, today), ...scheduleBlockIds(state)]), [state, today]);
+  // Which list or project you're looking at: "list:<id>", "project:<id>", or everything.
+  const [saved, setFilter] = usePref<string | null>("matrixFilter", null);
+  const lists = [...state.lists].sort((a, b) => a.order - b.order);
+  const projects = sortProjects(state.projects ?? []).filter((p) => p.status !== "done");
+  const filter =
+    saved && (lists.some((l) => `list:${l.id}` === saved) || projects.some((p) => `project:${p.id}` === saved)) ? saved : null;
   const boxes = useMemo(() => {
     const all = buildMatrix(state, today);
-    for (const b of Object.keys(all) as Box[]) all[b] = all[b].filter((t) => !old.has(t.id));
+    const keep = (t: Task) =>
+      !old.has(t.id) && (!filter || (filter.startsWith("list:") ? `list:${t.listId}` === filter : `project:${t.projectId}` === filter));
+    for (const b of Object.keys(all) as Box[]) all[b] = all[b].filter(keep);
     return all;
-  }, [state, today, old]);
+  }, [state, today, old, filter]);
   const [dragOver, setDragOver] = useState<Box | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -54,13 +63,42 @@ export function MatrixView() {
         <span className="hidden text-[13px] text-muted md:inline">Drag a card to another box. Done clears it, Plan finds it a time.</span>
       </header>
 
+      <div className="thin-scroll flex shrink-0 items-center gap-1.5 overflow-x-auto px-4 pb-3 md:px-8">
+        <Chip on={!filter} onClick={() => setFilter(null)}>Everything</Chip>
+        {lists.map((l) => (
+          <Chip key={l.id} on={filter === `list:${l.id}`} onClick={() => setFilter(`list:${l.id}`)}>
+            <span className="h-[7px] w-[7px] rounded-full" style={{ background: l.color }} />
+            {l.name}
+          </Chip>
+        ))}
+        {projects.length > 0 && <span className="mx-1 h-4 w-px shrink-0 bg-line-strong" aria-hidden />}
+        {projects.map((p) => (
+          <Chip key={p.id} on={filter === `project:${p.id}`} onClick={() => setFilter(`project:${p.id}`)}>
+            <span className="h-[7px] w-[7px] rounded-[2px]" style={{ background: projectColor(p, state.projects ?? []) }} />
+            {(p.clientId && (state.clients ?? []).find((c) => c.id === p.clientId)?.business) || shortName(p.name)}
+          </Chip>
+        ))}
+      </div>
+
       <div className="thin-scroll flex-1 overflow-y-auto px-3 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-8 md:pb-8">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-4">
-          {(["do", "plan", "quick", "later"] as Box[]).map((id) => {
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-[22px_1fr_1fr] md:gap-x-4 md:gap-y-3">
+          {/* The classic axes: urgent across the top, important down the side. */}
+          <span className="hidden md:block" />
+          <span className="hidden text-center text-[11.5px] font-semibold uppercase tracking-[0.08em] text-muted md:block">Urgent</span>
+          <span className="hidden text-center text-[11.5px] font-semibold uppercase tracking-[0.08em] text-muted md:block">Not urgent</span>
+          {(["do", "plan", "quick", "later"] as Box[]).map((id, i) => {
             const b = BOXES.find((x) => x.id === id)!;
             const cards = boxes[id];
             const shown = open[id] ? cards : cards.slice(0, SHOWN);
-            return (
+            const side = i % 2 === 0 && (
+              <span key={`axis-${id}`} className="hidden items-center justify-center md:flex">
+                <span className="rotate-180 whitespace-nowrap text-[11.5px] font-semibold uppercase tracking-[0.08em] text-muted [writing-mode:vertical-rl]">
+                  {i === 0 ? "Important" : "Not important"}
+                </span>
+              </span>
+            );
+            return [
+              side,
               <section
                 key={b.id}
                 onDragOver={(e) => {
@@ -103,12 +141,29 @@ export function MatrixView() {
                     {open[id] ? "Show fewer" : `Show ${cards.length - SHOWN} more`}
                   </button>
                 )}
-              </section>
-            );
+              </section>,
+            ];
           })}
         </div>
       </div>
     </div>
+  );
+}
+
+/** "Merseyside crime and deprivation (data platform)" is too long for a chip. */
+const shortName = (name: string) => (name.length > 22 ? `${name.split(/[\s(,]/)[0]}` : name);
+
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={on}
+      className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-[5px] text-[13px] font-medium transition-colors ${
+        on ? "bg-ink text-canvas" : "bg-sunken text-muted hover:text-ink"
+      }`}
+    >
+      {children}
+    </button>
   );
 }
 

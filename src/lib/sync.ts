@@ -22,9 +22,11 @@ export type SyncStatus = "local" | "starting" | "signed-out" | "syncing" | "sync
 interface SyncState {
   status: SyncStatus;
   session: Session | null;
+  /** When this device last finished a sync with no error (epoch ms). */
+  lastSynced: number | null;
 }
 
-let sync: SyncState = { status: cloudEnabled ? "starting" : "local", session: null };
+let sync: SyncState = { status: cloudEnabled ? "starting" : "local", session: null, lastSynced: null };
 const listeners = new Set<() => void>();
 
 function set(patch: Partial<SyncState>) {
@@ -48,6 +50,9 @@ let channel: RealtimeChannel | null = null;
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
 let running: Promise<void> | null = null;
 let again = false;
+// A failed sync tries again by itself: after 5s, 10s, 20s, then every minute, until one works.
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retries = 0;
 
 async function upload(data: AppState) {
   if (!supabase || !userId) return;
@@ -76,9 +81,14 @@ async function syncNow(): Promise<void> {
         const merged = remote ? merge(local, remote) : local;
         if (!sameState(merged, local)) replaceState(merged);
         if (!remote || !sameState(merged, remote)) await upload(merged);
-        set({ status: "synced" });
+        retries = 0;
+        if (retryTimer) clearTimeout(retryTimer);
+        retryTimer = null;
+        set({ status: "synced", lastSynced: Date.now() });
       } catch {
         set({ status: "offline" });
+        if (retryTimer) clearTimeout(retryTimer);
+        retryTimer = setTimeout(syncNow, Math.min(60000, 5000 * 2 ** retries++));
       }
     } while (again);
   })();
@@ -124,6 +134,9 @@ function start(id: string) {
 
 function stop() {
   userId = null;
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  retries = 0;
   setLocalChangeHandler(null);
   window.removeEventListener("online", onWake);
   window.removeEventListener("focus", onWake);

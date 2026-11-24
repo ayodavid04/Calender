@@ -228,6 +228,8 @@ export interface Project {
   /** How it's run. Missing = kanban. With "stages", the parts are steps done in order. */
   method?: ProjectMethod;
   links?: ProjectLink[];
+  /** Its own colour, so projects don't all share their list's dot. Missing = one picked from PROJECT_COLORS. */
+  color?: string;
   createdAt: string;
   updatedAt?: string;
 }

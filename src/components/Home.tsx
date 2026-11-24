@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { moveLater, toggleDone, useAppState } from "@/lib/store";
 import { fmtDay, fmtDuration, fmtTime, hm, todayYmd } from "@/lib/dates";
 import { blocksOn, comingUp, freeGaps, gapCandidates, isBig, overdueSplit, splitDay, type Block, type Coming } from "@/lib/home";
-import { nextUp, projectTasks, sortProjects } from "@/lib/projects";
+import { nextUp, projectColor, projectTasks, sortProjects } from "@/lib/projects";
 import type { Task } from "@/lib/types";
 import { startFocus } from "./Focus";
 import { Icon } from "./Icon";
@@ -57,10 +57,11 @@ export function HomeView() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="mx-auto flex w-full max-w-[1100px] items-baseline gap-3 px-4 pb-3 pt-[max(0.9rem,env(safe-area-inset-top))] md:px-10 md:pb-5 md:pt-8">
-        <h1 className="font-display min-w-0 flex-1 truncate text-[22px] font-semibold leading-none md:text-[28px]">{title}</h1>
+        <h1 className="font-display min-w-0 truncate text-[22px] font-semibold leading-none md:text-[28px]">{title}</h1>
+        <LiveClock className="font-display text-[22px] font-semibold leading-none tabular-nums text-muted md:text-[28px]" />
       </header>
 
-      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-32 md:px-10 md:pb-10">
+      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] md:px-10 md:pb-10">
         <div className="mx-auto grid max-w-[1100px] grid-cols-1 gap-4 md:grid-cols-[1.1fr_0.9fr] md:gap-5">
           <div className="flex min-w-0 flex-col gap-4 md:gap-5">
             <NowCard current={current} next={rest[0]} now={now} listName={listName} />
@@ -140,7 +141,7 @@ export function HomeView() {
                     <li key={p.id} className="border-t border-line first:border-t-0">
                       <button onClick={() => ui.go(`project:${p.id}`)} className="flex w-full items-center gap-3 py-2 text-left">
                         <span className="flex w-[120px] shrink-0 items-center gap-2 truncate text-[12.5px] text-muted">
-                          <span className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ background: state.lists.find((l) => l.id === p.listId)?.color ?? INBOX_COLOR }} />
+                          <span className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ background: projectColor(p, state.projects ?? []) }} />
                           <span className="truncate">{p.clientId ? clients.get(p.clientId)?.business || p.name : p.name}</span>
                         </span>
                         <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink">{next!.title}</span>
@@ -177,6 +178,21 @@ export function HomeView() {
       </div>
     </div>
   );
+}
+
+/** The time, moving on exactly when the minute changes. */
+function LiveClock({ className }: { className?: string }) {
+  const [t, setT] = useState(() => Date.now());
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      setT(Date.now());
+      timer = setTimeout(tick, 60000 - (Date.now() % 60000) + 50);
+    };
+    timer = setTimeout(tick, 60000 - (Date.now() % 60000) + 50);
+    return () => clearTimeout(timer);
+  }, []);
+  return <span className={className}>{clock(t)}</span>;
 }
 
 function NowCard({ current, next, now, listName }: { current: Block | null; next?: Block; now: number; listName: (t: Task) => string | undefined }) {

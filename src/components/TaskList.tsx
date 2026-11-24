@@ -74,7 +74,7 @@ export function TaskList({ view, onMenu, onPick }: { view: ViewId; onMenu: () =>
         )}
       </header>
 
-      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-32 md:px-10 md:pb-10">
+      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] md:px-10 md:pb-10">
         <div className="mx-auto max-w-[760px]">
           {TABS.some((t) => t.value === view) && (
             <div className="mb-5 flex gap-5 border-b border-line">

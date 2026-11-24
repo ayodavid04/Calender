@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { saveFolder, useAppState } from "@/lib/store";
-import { todayYmd } from "@/lib/dates";
+import { fmtTime, hm, todayYmd } from "@/lib/dates";
 import { countFor, tagCounts } from "@/lib/views";
 import { cloudEnabled, useSync } from "@/lib/sync";
 import type { List, ViewId } from "@/lib/types";
@@ -203,9 +203,14 @@ export function ListNav({ current, onPick }: { current: Place; onPick: (p: Place
 
 export function SyncLine() {
   const sync = useSync();
+  const at = sync.lastSynced ? fmtTime(hm(new Date(sync.lastSynced))) : null;
   const text = !cloudEnabled
     ? "Saved on this device"
-    : { syncing: "Syncing", synced: "Synced", offline: "Offline, will sync later" }[sync.status as string];
+    : {
+        syncing: "Syncing",
+        synced: at ? `Synced at ${at}` : "Synced",
+        offline: at ? `Can't reach the cloud, trying again. Last synced ${at}` : "Can't reach the cloud, trying again",
+      }[sync.status as string];
   if (!text) return null;
   return (
     <div className="mt-2 flex items-center gap-2 px-2.5 text-[11.5px] text-muted">

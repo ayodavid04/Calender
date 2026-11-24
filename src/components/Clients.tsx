@@ -1,11 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { deleteClient, saveClient, useAppState } from "@/lib/store";
 import { todayYmd } from "@/lib/dates";
-import { STAGE_NAMES, projectTasks, sortProjects } from "@/lib/projects";
+import { STAGE_NAMES, projectColor, projectTasks, sortProjects } from "@/lib/projects";
 import { countFor } from "@/lib/views";
-import type { Client, ClientStage } from "@/lib/types";
+import type { Client, ClientStage, Project } from "@/lib/types";
 import { Field, Segmented, Sheet, ghostButton, inputClass, primaryButton } from "./Sheet";
 import { Icon } from "./Icon";
 import { ProjectCard } from "./Projects";
@@ -24,21 +24,10 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
   const projects = sortProjects(state.projects ?? []).filter((p) => p.status !== "done");
   const personal = projects.filter((p) => !p.clientId || !clients.some((c) => c.id === p.clientId));
   const lists = [...state.lists].sort((a, b) => a.order - b.order);
-  // Folded-shut clients, and opened lists, are remembered on this device.
+  // Folded-shut clients, and projects opened to show their parts, are remembered on this device.
   const [shut, setShut] = usePref<string[]>("crmShut", []);
-  const [opened, setOpened] = usePref<string[]>("listsOpen", []);
+  const [partsOpen, setPartsOpen] = usePref<string[]>("partsOpen", []);
   const toggle = (ids: string[], set: (v: string[]) => void, id: string) => set(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
-
-  const tagsIn = useMemo(() => {
-    const out = new Map<string, Map<string, number>>();
-    for (const t of state.tasks) {
-      if (t.status !== "todo" || !t.listId || !t.tags.length) continue;
-      const m = out.get(t.listId) ?? new Map<string, number>();
-      for (const tag of t.tags) m.set(tag, (m.get(tag) ?? 0) + 1);
-      out.set(t.listId, m);
-    }
-    return out;
-  }, [state.tasks]);
 
   const row = (place: Place, text: React.ReactNode, lead: React.ReactNode, right?: React.ReactNode) => (
     <button
@@ -57,7 +46,8 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
   const count = (n: number) => (n ? <span className="text-[12px] tabular-nums text-muted">{n}</span> : undefined);
   const openCount = (projectId: string) => projectTasks(state, projectId).filter((t) => t.status === "todo").length;
   const listDot = (color: string) => <span className="h-[9px] w-[9px] rounded-full" style={{ background: color }} />;
-  const projectDot = (listId: string | null) => listDot(state.lists.find((l) => l.id === listId)?.color ?? "var(--line-strong)");
+  // Projects get a square in their own colour, lists a round dot, so the two never look alike.
+  const projectDot = (p: Project) => <span className="h-[9px] w-[9px] rounded-[3px]" style={{ background: projectColor(p, state.projects ?? []) }} />;
 
   const fold = (isOpen: boolean, onClick: () => void, name: string) => (
     <button
@@ -69,6 +59,34 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
       <Icon name={isOpen ? "down" : "right"} size={13} />
     </button>
   );
+
+  /** A project, with a dropdown of its parts (warehouse, SQL, report...) when it has any. Each part opens its own board. */
+  const projectRow = (p: Project) => {
+    const isOpen = partsOpen.includes(p.id);
+    const open = projectTasks(state, p.id).filter((t) => t.status === "todo");
+    return (
+      <div key={p.id}>
+        <div className="flex items-center">
+          {p.features.length > 0 ? fold(isOpen, () => toggle(partsOpen, setPartsOpen, p.id), p.name) : <span className="w-[22px] shrink-0" />}
+          {row(`project:${p.id}`, p.name, projectDot(p), count(open.length))}
+        </div>
+        {isOpen && p.features.length > 0 && (
+          <div className="ml-[33px] space-y-px border-l border-line pl-1.5">
+            {p.features.map((f) => (
+              <div key={f.id} className="flex">
+                {row(
+                  `project:${p.id}/${f.id}`,
+                  <span className="text-[13px]">{f.title}</span>,
+                  <span className="h-[5px] w-[5px] rounded-full bg-line-strong" />,
+                  count(open.filter((t) => t.featureId === f.id).length),
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const heading = (text: string, add?: () => void, addLabel?: string) => (
     <div className="mb-1 mt-6 flex items-center justify-between pl-2.5 pr-1">
@@ -103,11 +121,7 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
                 )}
               </div>
               {isOpen && theirs.length > 0 && (
-                <div className="ml-[38px] space-y-px border-l border-line pl-1.5">
-                  {theirs.map((p) => (
-                    <div key={p.id} className="flex">{row(`project:${p.id}`, p.name, projectDot(p.listId), count(openCount(p.id)))}</div>
-                  ))}
-                </div>
+                <div className="ml-[16px] space-y-px">{theirs.map(projectRow)}</div>
               )}
             </div>
           );
@@ -117,32 +131,15 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
       {heading("Personal projects", () => ui.openProject(), "New personal project")}
       <div className="space-y-px">
         {personal.length === 0 && <p className="px-2.5 py-1 text-[12.5px] text-muted">None yet.</p>}
-        {personal.map((p) => (
-          <div key={p.id} className="flex pl-[22px]">{row(`project:${p.id}`, p.name, projectDot(p.listId), count(openCount(p.id)))}</div>
-        ))}
+        {personal.map(projectRow)}
       </div>
 
       {heading("Lists", () => ui.openList(), "New list")}
       <div className="space-y-px">
-        {lists.map((l) => {
-          const tags = [...(tagsIn.get(l.id) ?? new Map<string, number>()).entries()].sort((a, b) => b[1] - a[1]);
-          const isOpen = opened.includes(l.id);
-          return (
-            <div key={l.id}>
-              <div className="flex items-center">
-                {tags.length > 0 ? fold(isOpen, () => toggle(opened, setOpened, l.id), l.name) : <span className="w-[22px] shrink-0" />}
-                {row(`list:${l.id}`, l.name, listDot(l.color), count(countFor(`list:${l.id}`, state, today)))}
-              </div>
-              {isOpen && tags.length > 0 && (
-                <div className="ml-[38px] space-y-px border-l border-line pl-1.5">
-                  {tags.map(([tag, n]) => (
-                    <div key={tag} className="flex">{row(`tag:${tag}`, tag, <span className="text-[13px] font-medium">#</span>, count(n))}</div>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
+        {/* Tags stay out of sight: they're for linking notes together later, not for getting around. */}
+        {lists.map((l) => (
+          <div key={l.id} className="flex pl-[22px]">{row(`list:${l.id}`, l.name, listDot(l.color), count(countFor(`list:${l.id}`, state, today)))}</div>
+        ))}
       </div>
 
       <div className="flex-1" />
@@ -189,7 +186,7 @@ export function ClientView({ clientId, onMenu }: { clientId: string; onMenu: () 
         </button>
       </header>
 
-      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-32 md:px-10 md:pb-10">
+      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] md:px-10 md:pb-10">
         <div className="mx-auto max-w-[1040px]">
           {contact.length > 0 && (
             <div className="mb-5 flex flex-wrap gap-2">

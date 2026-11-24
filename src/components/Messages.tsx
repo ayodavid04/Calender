@@ -121,7 +121,7 @@ export function MessagesView({ place, onMenu, onPick }: { place: MsgPlace; onMen
           </h1>
         }
       />
-      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-32 md:px-10 md:pb-10">
+      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] md:px-10 md:pb-10">
         <div className="mx-auto max-w-[760px]">
           {!cloudEnabled ? (
             <Empty title="Messages need the online planner" text="Sign in on davids-planner.vercel.app to see Instagram and Facebook messages." />
@@ -264,7 +264,7 @@ export function ThreadView({ threadId, onMenu, onPick, back }: { threadId: strin
         {problem && <p className="mt-2 px-4 text-[12.5px] text-danger md:px-0">Couldn&apos;t save that: {problem}</p>}
       </div>
 
-      <div className="thin-scroll flex-1 overflow-y-auto border-t border-line px-4 pb-32 pt-4 md:px-10 md:pb-10">
+      <div className="thin-scroll flex-1 overflow-y-auto border-t border-line px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] pt-4 md:px-10 md:pb-10">
         <div className="mx-auto max-w-[760px]">
           {status === "loading" && <p className="mt-10 text-center text-[13px] text-muted">Loading…</p>}
           {status === "error" && <p className="mt-10 text-center text-[13px] text-muted">Couldn&apos;t load these messages. Check the connection.</p>}
