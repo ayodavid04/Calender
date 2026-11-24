@@ -3,8 +3,8 @@
 import { useMemo, useState } from "react";
 import { findTime, toggleDone, updateTask, useAppState } from "@/lib/store";
 import { fmtDay, fmtDuration, fmtTime, todayYmd } from "@/lib/dates";
-import { oldBlockIds, scheduleBlockIds } from "@/lib/home";
-import { BOXES, buildMatrix, moveToBox, type Box } from "@/lib/matrix";
+import { priorityBoxes } from "@/lib/home";
+import { BOXES, moveToBox, type Box } from "@/lib/matrix";
 import { projectColor, sortProjects } from "@/lib/projects";
 import type { Task } from "@/lib/types";
 import { Icon } from "./Icon";
@@ -31,21 +31,14 @@ export function MatrixView() {
   const state = useAppState();
   const now = useNow();
   const today = todayYmd(new Date(now));
-  // Old blocks, routine slots and repeating sessions are schedule, not priorities.
-  const old = useMemo(() => new Set([...oldBlockIds(state, today), ...scheduleBlockIds(state)]), [state, today]);
   // Which list or project you're looking at: "list:<id>", "project:<id>", or everything.
   const [saved, setFilter] = usePref<string | null>("matrixFilter", null);
   const lists = [...state.lists].sort((a, b) => a.order - b.order);
   const projects = sortProjects(state.projects ?? []).filter((p) => p.status !== "done");
   const filter =
     saved && (lists.some((l) => `list:${l.id}` === saved) || projects.some((p) => `project:${p.id}` === saved)) ? saved : null;
-  const boxes = useMemo(() => {
-    const all = buildMatrix(state, today);
-    const keep = (t: Task) =>
-      !old.has(t.id) && (!filter || (filter.startsWith("list:") ? `list:${t.listId}` === filter : `project:${t.projectId}` === filter));
-    for (const b of Object.keys(all) as Box[]) all[b] = all[b].filter(keep);
-    return all;
-  }, [state, today, old, filter]);
+  // Old blocks, routine slots and repeating sessions are schedule, not priorities.
+  const boxes = useMemo(() => priorityBoxes(state, today, filter), [state, today, filter]);
   const [dragOver, setDragOver] = useState<Box | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -151,9 +144,9 @@ export function MatrixView() {
 }
 
 /** "Merseyside crime and deprivation (data platform)" is too long for a chip. */
-const shortName = (name: string) => (name.length > 22 ? `${name.split(/[\s(,]/)[0]}` : name);
+export const shortName = (name: string) => (name.length > 22 ? `${name.split(/[\s(,]/)[0]}` : name);
 
-function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+export function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       onClick={onClick}

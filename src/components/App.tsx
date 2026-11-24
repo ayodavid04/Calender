@@ -5,6 +5,8 @@ import { acknowledge, saveSettings, syncRoutines, useAppState } from "@/lib/stor
 import { cloudEnabled, initSync, useSync } from "@/lib/sync";
 import { registerServiceWorker, reloadWhenUpdated } from "@/lib/push";
 import { toDate, todayYmd } from "@/lib/dates";
+import { noteTarget } from "@/lib/home";
+import { useNotes } from "@/lib/notes";
 import type { ViewId } from "@/lib/types";
 import { CalendarView, type Jump } from "./CalendarView";
 import { CheckIn } from "./CheckIn";
@@ -23,7 +25,11 @@ import { MoveNotice } from "./MoveNotice";
 import { ProjectEditor, ProjectsHome, ProjectView } from "./Projects";
 import { QuickAdd } from "./QuickAdd";
 import { Segmented, Sheet } from "./Sheet";
-import { Badge, Rail, isCrm, modeOf, type CrmPlace, type Mode, type Place } from "./Sidebar";
+import { Badge, isCrm, modeOf, type CrmPlace, type Place } from "./Sidebar";
+import { SpaceView } from "./Space";
+import { JournalView, TonightSheet, dayEntry } from "./Journal";
+import { NoteComposer } from "./Notes";
+import { SearchBox } from "./Search";
 import { CalendarPanel } from "./CalendarPanel";
 import { TaskEditor } from "./TaskEditor";
 import { TaskList } from "./TaskList";
@@ -40,12 +46,9 @@ type Modal =
   | { type: "event"; draft?: Draft }
   | { type: "client"; id?: string }
   | { type: "project"; id?: string; clientId?: string }
+  | { type: "note" }
   | null;
 
-const PANEL_TITLE: Record<Mode, string> = { home: "Home", tasks: "Projects", calendar: "Calendar", priorities: "Priorities", messages: "Messages", crm: "Projects" };
-
-/** Home and Priorities use the whole width; the others have a side panel. */
-const HAS_PANEL: Record<Mode, boolean> = { home: false, priorities: false, calendar: true, messages: true, crm: true, tasks: true };
 
 const ASK_WINDOW_MS = 12 * 60 * 60 * 1000;
 
@@ -174,7 +177,7 @@ function Planner() {
     if (isCrm(p)) setLastCrm(p);
     else if (isMsg(p)) {
       if (!p.startsWith("dm:")) setLastMsgList(p);
-    } else if (p !== "home" && p !== "calendar" && p !== "routines" && p !== "matrix" && p !== "focus") setLastView(p);
+    } else if (p !== "home" && p !== "calendar" && p !== "routines" && p !== "matrix" && p !== "focus" && p !== "journal") setLastView(p);
     // Lists, tags and Completed open from the Projects panel, so the briefcase goes back to them.
     if (p.startsWith("list:") || p.startsWith("tag:") || p === "closed") setLastCrm(p as CrmPlace);
     setDrawer(false);
@@ -220,22 +223,62 @@ function Planner() {
   // On a project, the add button adds a to-do to it.
   const shownProject = safePlace.startsWith("project:") ? (state.projects ?? []).find((p) => p.id === safePlace.slice(8).split("/")[0]) : undefined;
   const addDefaults: Draft | undefined = shownProject ? { projectId: shownProject.id, listId: shownProject.listId } : undefined;
-  const nav = mode === "messages" ? <MessagesNav current={safePlace} onPick={pick} /> : <CrmNav current={safePlace} onPick={pick} />;
+  const nav = <CrmNav current={safePlace} onPick={pick} />;
+
+  // The night's journal: asked once at the journal time (Settings), if today's entry isn't written yet.
+  const { notes } = useNotes();
+  const journalAt = state.settings.journalAt ?? "22:30";
+  const [tonightAsked, setTonightAsked] = usePref<string>("tonightAsked", "");
+  const tonightDue = !!journalAt && now >= toDate(day, journalAt).getTime() && tonightAsked !== day && !dayEntry(notes, day);
+  const noteTask = noteTarget(state, now);
+  const [noteSpace, setNoteSpace] = useState<string | null>(null);
 
 
   return (
     <UIContext.Provider value={ui}>
       <div className="flex h-dvh overflow-hidden bg-canvas">
-        <Rail mode={mode} onPick={pick} lastCrm={safeCrm} />
-
-        <aside className={`hidden w-[256px] shrink-0 flex-col border-r border-line bg-panel ${HAS_PANEL[mode] ? "md:flex" : ""}`}>
-          <div className="px-5 pb-4 pt-6">
-            <span className="font-display text-[15px] font-semibold">{PANEL_TITLE[mode]}</span>
+        {/* The sidebar: everything, labelled. */}
+        <aside className="hidden w-[240px] shrink-0 flex-col border-r border-line bg-rail md:flex">
+          <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-line px-4">
+            <span className="flex h-7 w-7 items-center justify-center rounded-[8px] bg-ink text-[13px] font-semibold text-canvas">P</span>
+            <span className="text-[15px] font-semibold">Planner</span>
           </div>
-          <div className="min-h-0 flex-1">
-            {onCalendar ? <CalendarPanel selected={shownDay} onPick={(day) => setJump((j) => ({ day, n: (j?.n ?? 0) + 1 }))} /> : nav}
-          </div>
+          <div className="min-h-0 flex-1 pt-2">{nav}</div>
         </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* Top bar: search, write a note, add a task. */}
+          <div className="hidden h-14 shrink-0 items-center gap-3 border-b border-line px-6 md:flex">
+            <SearchBox />
+            <span className="flex-1" />
+            <button
+              onClick={() => {
+                setNoteSpace(noteTask?.listId ?? (safePlace.startsWith("list:") ? safePlace.slice(5) : null));
+                setModal({ type: "note" });
+              }}
+              className="flex h-9 items-center gap-2 rounded-[10px] border border-line-strong bg-surface px-3.5 text-[13.5px] font-medium hover:bg-hover"
+            >
+              <Icon name="pen" size={15} /> Note
+            </button>
+            <button
+              onClick={() => ui.openQuickAdd(addDefaults)}
+              className="flex h-9 items-center gap-2 rounded-[10px] bg-accent px-3.5 text-[13.5px] font-semibold text-accent-ink hover:brightness-110"
+            >
+              <Icon name="plus" size={15} /> Add
+            </button>
+          </div>
+
+        <div className="flex min-h-0 flex-1">
+        {onCalendar && (
+          <aside className="hidden w-[250px] shrink-0 flex-col border-r border-line bg-panel pt-3 lg:flex">
+            <CalendarPanel selected={shownDay} onPick={(day) => setJump((j) => ({ day, n: (j?.n ?? 0) + 1 }))} />
+          </aside>
+        )}
+        {mode === "messages" && (
+          <aside className="hidden w-[256px] shrink-0 flex-col border-r border-line bg-panel pt-3 md:flex">
+            <MessagesNav current={safePlace} onPick={pick} />
+          </aside>
+        )}
 
         <main className="flex min-w-0 flex-1 flex-col">
           {safePlace === "home" ? (
@@ -260,21 +303,27 @@ function Planner() {
             <MatrixView />
           ) : safePlace === "focus" ? (
             <FocusView onMenu={() => setDrawer(true)} />
+          ) : safePlace === "journal" ? (
+            <JournalView onMenu={() => setDrawer(true)} />
+          ) : safePlace.startsWith("list:") ? (
+            <SpaceView key={safePlace} listId={safePlace.slice(5)} onMenu={() => setDrawer(true)} onPick={pick} />
           ) : (
             <TaskList key={safePlace} view={safePlace as ViewId} onMenu={() => setDrawer(true)} onPick={pick} />
           )}
         </main>
+        </div>
+        </div>
 
         {/* Phone: tab bar and add button */}
         <nav className="fixed inset-x-0 bottom-0 z-30 flex items-stretch justify-around border-t border-line bg-canvas/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
           <TabButton active={mode === "home"} label="Home" icon="home" onClick={() => pick("home")} />
           <TabButton active={onCalendar} label="Calendar" icon="calendar" onClick={() => pick("calendar")} />
           <TabButton active={mode === "priorities"} label="Priorities" icon="grid" onClick={() => pick("matrix")} />
-          <TabButton active={mode === "crm" || mode === "tasks"} label="Projects" icon="briefcase" onClick={() => pick(safeCrm)} />
-          <TabButton active={false} label="Settings" icon="settings" onClick={() => ui.openSettings()} />
+          <TabButton active={mode === "journal"} label="Journal" icon="book" onClick={() => pick("journal")} />
+          <TabButton active={mode === "crm" || mode === "tasks"} label="More" icon="menu" onClick={() => setDrawer(true)} />
         </nav>
         {/* Not on Messages, where it would sit over the conversation. "Add follow-up" is there instead. */}
-        {mode !== "messages" && (
+        {mode !== "messages" && mode !== "journal" && !safePlace.startsWith("list:") && (
           <button
             onClick={() => ui.openQuickAdd(addDefaults)}
             className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-30 flex h-[52px] w-[52px] items-center justify-center rounded-full bg-accent text-accent-ink shadow-[0_6px_20px_rgba(47,91,216,0.35)] transition-transform duration-300 active:scale-95 md:hidden"
@@ -289,7 +338,7 @@ function Planner() {
             <div className="anim-fade absolute inset-0 bg-[rgba(20,17,12,0.32)]" onClick={() => setDrawer(false)} />
             <div className="anim-drawer-right absolute inset-y-0 right-0 flex w-[280px] max-w-[85vw] flex-col bg-panel pt-[env(safe-area-inset-top)] shadow-[var(--shadow-float)]">
               <div className="flex items-center gap-2.5 px-5 pb-4 pt-5">
-                <span className="font-display text-[15px] font-semibold">{mode === "messages" ? "Messages" : "Projects"}</span>
+                <span className="font-display text-[15px] font-semibold">Planner</span>
               </div>
               <div className="min-h-0 flex-1">{nav}</div>
             </div>
@@ -327,6 +376,25 @@ function Planner() {
           />
         )}
         {(!modal || staleCheckin) && !drawer && pendingCheckin && <CheckIn key={pendingCheckin} taskId={pendingCheckin} onClose={() => markAsked(pendingCheckin)} />}
+        {!modal && !pendingCheckin && !drawer && tonightDue && <TonightSheet onClose={() => setTonightAsked(day)} />}
+        {modal?.type === "note" && (
+          <Sheet title="Write a note" onClose={close} width="md:max-w-[600px]">
+            <label className="mb-3 flex items-center gap-2 text-[13px] text-muted">
+              Space
+              <select
+                value={noteSpace ?? ""}
+                onChange={(e) => setNoteSpace(e.target.value || null)}
+                className="rounded-[var(--radius-sm)] border border-line-strong bg-surface px-2 py-1 text-[13px] text-ink"
+              >
+                <option value="">None (journal only)</option>
+                {[...state.lists].sort((a, b) => a.order - b.order).map((l) => (
+                  <option key={l.id} value={l.id}>{l.name}</option>
+                ))}
+              </select>
+            </label>
+            <NoteComposer key={noteSpace ?? "none"} autoFocus defaults={{ space_id: noteSpace }} linkTask={noteTask} onPosted={close} />
+          </Sheet>
+        )}
         {modal?.type === "quick" && (
           <Sheet title="Add" onClose={close}>
             <Segmented
@@ -361,7 +429,7 @@ function TabButton({
 }: {
   active: boolean;
   label: string;
-  icon: "calendar" | "home" | "grid" | "chat" | "briefcase" | "settings";
+  icon: "calendar" | "home" | "grid" | "chat" | "briefcase" | "settings" | "book" | "menu";
   onClick: () => void;
   badge?: number;
 }) {

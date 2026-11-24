@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { deleteClient, saveClient, useAppState } from "@/lib/store";
 import { todayYmd } from "@/lib/dates";
+import { priorityBoxes } from "@/lib/home";
 import { STAGE_NAMES, projectColor, projectTasks, sortProjects } from "@/lib/projects";
 import { countFor } from "@/lib/views";
 import type { Client, ClientStage, Project } from "@/lib/types";
@@ -13,8 +14,8 @@ import { SyncLine, type Place } from "./Sidebar";
 import { usePref, useUI } from "./ui";
 
 /**
- * The Projects panel: clients (each folds open to its projects), personal projects, then lists.
- * Each list folds open to the tags used in it, which is where agents and notes will hook in later.
+ * The one sidebar: Home, Calendar, Priorities and Journal, then Projects (clients fold open to their projects,
+ * projects fold open to their parts), then Spaces (what lists became). Desktop sidebar and the phone menu.
  */
 export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place) => void }) {
   const state = useAppState();
@@ -24,6 +25,7 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
   const projects = sortProjects(state.projects ?? []).filter((p) => p.status !== "done");
   const personal = projects.filter((p) => !p.clientId || !clients.some((c) => c.id === p.clientId));
   const lists = [...state.lists].sort((a, b) => a.order - b.order);
+  const doNow = useMemo(() => priorityBoxes(state, today).do.length, [state, today]);
   // Folded-shut clients, and projects opened to show their parts, are remembered on this device.
   const [shut, setShut] = usePref<string[]>("crmShut", []);
   const [partsOpen, setPartsOpen] = usePref<string[]>("partsOpen", []);
@@ -33,8 +35,9 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
     <button
       key={place}
       onClick={() => onPick(place)}
-      className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-[7px] text-left text-[13.5px] transition-colors duration-150 ${
-        current === place ? "bg-hover font-medium text-ink" : "text-ink-2 hover:bg-hover hover:text-ink"
+      aria-current={current === place ? "page" : undefined}
+      className={`flex h-[32px] min-w-0 flex-1 items-center gap-2.5 rounded-[var(--radius-md)] px-2.5 text-left text-[13.5px] transition-colors duration-150 ${
+        current === place ? "bg-accent-soft font-medium text-ink" : "text-ink-2 hover:bg-hover hover:text-ink"
       }`}
     >
       <span className={`flex w-[18px] shrink-0 justify-center ${current === place ? "text-accent" : "text-muted"}`}>{lead}</span>
@@ -46,17 +49,17 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
   const count = (n: number) => (n ? <span className="text-[12px] tabular-nums text-muted">{n}</span> : undefined);
   const openCount = (projectId: string) => projectTasks(state, projectId).filter((t) => t.status === "todo").length;
   const listDot = (color: string) => <span className="h-[9px] w-[9px] rounded-full" style={{ background: color }} />;
-  // Projects get a square in their own colour, lists a round dot, so the two never look alike.
+  // Projects get a square in their own colour, spaces a round dot, so the two never look alike.
   const projectDot = (p: Project) => <span className="h-[9px] w-[9px] rounded-[3px]" style={{ background: projectColor(p, state.projects ?? []) }} />;
 
   const fold = (isOpen: boolean, onClick: () => void, name: string) => (
     <button
       onClick={onClick}
-      className="flex h-[30px] w-[22px] shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted hover:bg-hover hover:text-ink"
+      className="flex h-[30px] w-[20px] shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted hover:bg-hover hover:text-ink"
       aria-expanded={isOpen}
       aria-label={`${isOpen ? "Fold" : "Open"} ${name}`}
     >
-      <Icon name={isOpen ? "down" : "right"} size={13} />
+      <Icon name={isOpen ? "down" : "right"} size={12} />
     </button>
   );
 
@@ -67,52 +70,73 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
     return (
       <div key={p.id}>
         <div className="flex items-center">
-          {p.features.length > 0 ? fold(isOpen, () => toggle(partsOpen, setPartsOpen, p.id), p.name) : <span className="w-[22px] shrink-0" />}
+          {p.features.length > 0 ? fold(isOpen, () => toggle(partsOpen, setPartsOpen, p.id), p.name) : <span className="w-[20px] shrink-0" />}
           {row(`project:${p.id}`, p.name, projectDot(p), count(open.length))}
         </div>
         {isOpen && p.features.length > 0 && (
-          <div className="ml-[33px] space-y-px border-l border-line pl-1.5">
-            {p.features.map((f) => (
-              <div key={f.id} className="flex">
-                {row(
-                  `project:${p.id}/${f.id}`,
-                  <span className="text-[13px]">{f.title}</span>,
-                  <span className="h-[5px] w-[5px] rounded-full bg-line-strong" />,
-                  count(open.filter((t) => t.featureId === f.id).length),
-                )}
-              </div>
-            ))}
+          <div className="ml-[30px] space-y-px border-l border-line pl-1.5">
+            {p.features.map((f) => {
+              const all = projectTasks(state, p.id).filter((t) => t.featureId === f.id);
+              const done = all.filter((t) => t.status === "done").length;
+              return (
+                <div key={f.id} className="flex">
+                  {row(
+                    `project:${p.id}/${f.id}`,
+                    <span className="text-[13px]">{f.title}</span>,
+                    <span className="h-[5px] w-[5px] rounded-full bg-line-strong" />,
+                    all.length > 0 ? (
+                      <span className="block h-[4px] w-[24px] shrink-0 overflow-hidden rounded-full bg-sunken" title={`${done} of ${all.length} done`}>
+                        <span className="block h-full bg-[#23824f]" style={{ width: `${(done / all.length) * 100}%` }} />
+                      </span>
+                    ) : undefined,
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
     );
   };
 
-  const heading = (text: string, add?: () => void, addLabel?: string) => (
-    <div className="mb-1 mt-6 flex items-center justify-between pl-2.5 pr-1">
+  const heading = (text: React.ReactNode, actions?: React.ReactNode) => (
+    <div className="mb-1 mt-5 flex items-center justify-between pl-2.5 pr-1">
       <span className="text-[12px] font-medium text-muted">{text}</span>
-      {add && (
-        <button onClick={add} className="rounded-[var(--radius-sm)] p-1 text-muted hover:bg-hover hover:text-ink" aria-label={addLabel} title={addLabel}>
-          <Icon name="plus" size={14} />
-        </button>
-      )}
+      <span className="flex">{actions}</span>
     </div>
+  );
+  const addButton = (onClick: () => void, title: string, icon: "plus" | "user" = "plus") => (
+    <button onClick={onClick} className="rounded-[var(--radius-sm)] p-1 text-muted hover:bg-hover hover:text-ink" aria-label={title} title={title}>
+      <Icon name={icon} size={14} />
+    </button>
   );
 
   return (
-    <nav className="thin-scroll flex h-full flex-col overflow-y-auto px-3 pb-3">
-      <div className="flex">{row("projects", "All projects", <Icon name="briefcase" size={16} />)}</div>
+    <nav className="thin-scroll flex h-full flex-col overflow-y-auto px-2.5 pb-3">
+      <div className="space-y-px pt-1">
+        <div className="flex">{row("home", "Home", <Icon name="home" size={16} />)}</div>
+        <div className="flex">{row("calendar", "Calendar", <Icon name="calendar" size={16} />)}</div>
+        <div className="flex">{row("matrix", "Priorities", <Icon name="grid" size={16} />, count(doNow))}</div>
+        <div className="flex">{row("journal", "Journal", <Icon name="book" size={16} />)}</div>
+      </div>
 
-      {heading("Clients", () => ui.openClient(), "New client")}
+      {heading(
+        <button onClick={() => onPick("projects")} className="hover:text-ink">
+          Projects
+        </button>,
+        <>
+          {addButton(() => ui.openClient(), "New client", "user")}
+          {addButton(() => ui.openProject(), "New project")}
+        </>,
+      )}
       <div className="space-y-px">
-        {clients.length === 0 && <p className="px-2.5 py-1 text-[12.5px] text-muted">No clients yet.</p>}
         {clients.map((c) => {
           const theirs = projects.filter((p) => p.clientId === c.id);
           const isOpen = !shut.includes(c.id);
           return (
             <div key={c.id}>
               <div className="flex items-center">
-                {theirs.length > 0 ? fold(isOpen, () => toggle(shut, setShut, c.id), label(c)) : <span className="w-[22px] shrink-0" />}
+                {theirs.length > 0 ? fold(isOpen, () => toggle(shut, setShut, c.id), label(c)) : <span className="w-[20px] shrink-0" />}
                 {row(
                   `client:${c.id}`,
                   label(c),
@@ -120,30 +144,36 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
                   c.stage === "client" ? count(theirs.reduce((n, p) => n + openCount(p.id), 0)) : <span className="text-[11.5px] text-muted">{STAGE_NAMES[c.stage]}</span>,
                 )}
               </div>
-              {isOpen && theirs.length > 0 && (
-                <div className="ml-[16px] space-y-px">{theirs.map(projectRow)}</div>
-              )}
+              {isOpen && theirs.length > 0 && <div className="ml-[14px] space-y-px">{theirs.map(projectRow)}</div>}
             </div>
           );
         })}
-      </div>
-
-      {heading("Personal projects", () => ui.openProject(), "New personal project")}
-      <div className="space-y-px">
-        {personal.length === 0 && <p className="px-2.5 py-1 text-[12.5px] text-muted">None yet.</p>}
         {personal.map(projectRow)}
+        {clients.length === 0 && personal.length === 0 && <p className="px-2.5 py-1 text-[12.5px] text-muted">No projects yet.</p>}
       </div>
 
-      {heading("Lists", () => ui.openList(), "New list")}
+      {heading("Spaces", addButton(() => ui.openList(), "New space"))}
       <div className="space-y-px">
-        {/* Tags stay out of sight: they're for linking notes together later, not for getting around. */}
+        {/* Each list is a space now: its notes feed, with its to-dos one tab across. Tags stay out of sight. */}
         {lists.map((l) => (
-          <div key={l.id} className="flex pl-[22px]">{row(`list:${l.id}`, l.name, listDot(l.color), count(countFor(`list:${l.id}`, state, today)))}</div>
+          <div key={l.id} className="flex pl-[20px]">
+            {row(`list:${l.id}`, l.name, listDot(l.color), count(countFor(`list:${l.id}`, state, today)))}
+          </div>
         ))}
       </div>
 
       <div className="flex-1" />
-      <div className="mt-6 flex">{row("closed", "Completed", <Icon name="done" size={16} />)}</div>
+      <div className="mt-5 space-y-px">
+        <div className="flex">{row("closed", "Completed", <Icon name="done" size={16} />)}</div>
+        <div className="flex">
+          <button onClick={() => ui.openSettings()} className="flex h-[32px] flex-1 items-center gap-2.5 rounded-[var(--radius-md)] px-2.5 text-left text-[13.5px] text-ink-2 hover:bg-hover hover:text-ink">
+            <span className="flex w-[18px] justify-center text-muted">
+              <Icon name="settings" size={16} />
+            </span>
+            Settings
+          </button>
+        </div>
+      </div>
       <SyncLine />
     </nav>
   );

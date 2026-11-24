@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+import { byDay, filterNotes, mergeNotes, noteMarkdown, slug, type Note } from "./notesCore";
+
+const note = (id: string, patch: Partial<Note> = {}): Note => ({
+  id,
+  space_id: "career",
+  project_id: null,
+  part_id: null,
+  task_id: null,
+  author: "me",
+  kind: "note",
+  title: null,
+  body: id,
+  tidy: null,
+  feeling: null,
+  day: null,
+  images: [],
+  created_at: "2026-11-24T16:35:00.000Z",
+  updated_at: "2026-11-24T16:35:00.000Z",
+  deleted_at: null,
+  ...patch,
+});
+
+describe("notes", () => {
+  it("takes the server's copy, except for a note changed here that hasn't uploaded yet", () => {
+    const local = [note("a", { body: "mine, not uploaded" }), note("b", { body: "old" })];
+    const server = [note("a", { body: "server" }), note("b", { body: "new from the phone" }), note("c")];
+    const merged = mergeNotes(local, server, new Set(["a"]));
+    expect(merged.find((n) => n.id === "a")!.body).toBe("mine, not uploaded");
+    expect(merged.find((n) => n.id === "b")!.body).toBe("new from the phone");
+    expect(merged.map((n) => n.id).sort()).toEqual(["a", "b", "c"]);
+  });
+
+  it("keeps a delete from another device, so the note goes here too", () => {
+    const merged = mergeNotes([note("a")], [note("a", { deleted_at: "2026-11-24T17:00:00.000Z" })], new Set());
+    expect(merged[0].deleted_at).not.toBeNull();
+  });
+
+  it("filters by space, project, part, kind, author and pictures", () => {
+    const notes = [
+      note("s1", { kind: "session" }),
+      note("d1", { kind: "decision", project_id: "aw", part_id: "p1" }),
+      note("e1", { kind: "evidence", project_id: "aw", part_id: null, images: [{ path: "x", w: 1, h: 1 }] }),
+      note("c1", { kind: "agent", author: "claude", space_id: "travinyx" }),
+    ];
+    expect(filterNotes(notes, { space: "career" }).map((n) => n.id)).toEqual(["s1", "d1", "e1"]);
+    expect(filterNotes(notes, { project: "aw", part: "p1" }).map((n) => n.id)).toEqual(["d1"]);
+    expect(filterNotes(notes, { project: "aw", part: null }).map((n) => n.id)).toEqual(["e1"]);
+    expect(filterNotes(notes, { types: ["session", "decision"] }).map((n) => n.id)).toEqual(["s1", "d1"]);
+    expect(filterNotes(notes, { author: "agents" }).map((n) => n.id)).toEqual(["c1"]);
+    expect(filterNotes(notes, { withPictures: true }).map((n) => n.id)).toEqual(["e1"]);
+  });
+
+  it("groups a feed into Today, Yesterday and dates, newest first", () => {
+    const now = new Date("2026-11-24T20:00:00");
+    const groups = byDay(
+      [
+        note("old", { created_at: new Date("2026-11-21T10:00:00").toISOString() }),
+        note("y", { created_at: new Date("2026-11-23T22:40:00").toISOString() }),
+        note("t1", { created_at: new Date("2026-11-24T09:00:00").toISOString() }),
+        note("t2", { created_at: new Date("2026-11-24T17:10:00").toISOString() }),
+      ],
+      now,
+    );
+    expect(groups.map((g) => g.heading)).toEqual(["Today", "Yesterday", "Sat 21 Nov"]);
+    expect(groups[0].notes.map((n) => n.id)).toEqual(["t2", "t1"]);
+  });
+
+  it("names a part's notes file from its title", () => {
+    expect(slug("3. Build your own warehouse")).toBe("3-build-your-own-warehouse");
+    expect(slug("5. Catch live updates (webhooks)")).toBe("5-catch-live-updates-webhooks");
+  });
+
+  it("writes a note as Markdown with your words and Claude's write-up kept apart", () => {
+    const md = noteMarkdown(
+      note("n", {
+        kind: "session",
+        feeling: "stuck",
+        body: "got the repo made finally",
+        tidy: "Made the GitHub repo (AW 0.2).",
+        created_at: "2026-11-24T16:35:00.000Z",
+      }),
+      { partTitle: "0. Set up", taskTitle: "AW 0.2 Make the GitHub repo" },
+    );
+    expect(md).toContain("## Tue 24 Nov 2026, 4:35pm");
+    expect(md).toContain("Session · 0. Set up · AW 0.2 Make the GitHub repo");
+    expect(md).toContain("Feeling: stuck");
+    expect(md).toContain("**David:** got the repo made finally");
+    expect(md).toContain("**Claude's write-up:** Made the GitHub repo (AW 0.2).");
+  });
+});

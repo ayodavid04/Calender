@@ -248,3 +248,5 @@ $$;
 
 revoke execute on function public.planner_slim(text, int, int, int) from public, anon, authenticated;
 grant execute on function public.planner_slim(text, int, int, int) to service_role;
+
+-- Notes, note pictures: see notes.sql (run it after this file).

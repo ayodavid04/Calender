@@ -2,7 +2,7 @@
 export type Theme = "system" | "light" | "dark";
 
 const KEY = "planner:theme";
-const CANVAS = { light: "#fbfaf7", dark: "#161513" };
+const CANVAS = { light: "#f9fbfd", dark: "#0f1216" };
 
 export function getTheme(): Theme {
   try {

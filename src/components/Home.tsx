@@ -3,12 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { moveLater, toggleDone, useAppState } from "@/lib/store";
 import { fmtDay, fmtDuration, fmtTime, hm, todayYmd } from "@/lib/dates";
-import { blocksOn, comingUp, freeGaps, gapCandidates, isBig, overdueSplit, splitDay, type Block, type Coming } from "@/lib/home";
+import { blocksOn, comingUp, freeGaps, gapCandidates, isBig, overdueSplit, priorityBoxes, splitDay, type Block, type Coming } from "@/lib/home";
+import { BOXES, type Box } from "@/lib/matrix";
 import { nextUp, projectColor, projectTasks, sortProjects } from "@/lib/projects";
 import type { Task } from "@/lib/types";
 import { startFocus } from "./Focus";
 import { Icon } from "./Icon";
 import { outlineButton, primaryButton } from "./Sheet";
+import { Chip, shortName } from "./Matrix";
 import { INBOX_COLOR, useNow, usePref, useUI } from "./ui";
 
 const MIN = 60000;
@@ -48,6 +50,23 @@ export function HomeView() {
   const [showEarlier, setShowEarlier] = useState(false);
   const title = new Date(now).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 
+  // One plain sentence: what's on, the next free time, the nearest countdown.
+  const firstGap = gaps.find((g) => g.start > now + MIN);
+  const countdown = coming.find((c) => c.kind === "countdown");
+  const daysTo = (d: string) => Math.round((new Date(`${d}T12:00:00`).getTime() - new Date(`${today}T12:00:00`).getTime()) / 86400000);
+  const lede =
+    [
+      current
+        ? `${current.task.title} till ${clock(current.end)}${rest[0] ? `, then ${rest[0].task.title}` : ""}.`
+        : rest[0]
+          ? `Free until ${clock(rest[0].start)}, then ${rest[0].task.title}.`
+          : "Nothing else on today.",
+      firstGap ? `Free ${clock(firstGap.start)} to ${clock(firstGap.end)}.` : "",
+      countdown ? `${countdown.title} in ${daysTo(countdown.day)} day${daysTo(countdown.day) === 1 ? "" : "s"}.` : "",
+    ]
+      .filter(Boolean)
+      .join(" ") + " ";
+
   // The timeline: blocks still to come with the free gaps between them.
   const timeline: ({ type: "block"; b: Block } | { type: "gap"; start: number; end: number })[] = [
     ...rest.map((b) => ({ type: "block" as const, b })),
@@ -56,17 +75,36 @@ export function HomeView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="mx-auto flex w-full max-w-[1100px] items-baseline gap-3 px-4 pb-3 pt-[max(0.9rem,env(safe-area-inset-top))] md:px-10 md:pb-5 md:pt-8">
-        <h1 className="font-display min-w-0 truncate text-[22px] font-semibold leading-none md:text-[28px]">{title}</h1>
-        <LiveClock className="font-display text-[22px] font-semibold leading-none tabular-nums text-muted md:text-[28px]" />
+      <header className="mx-auto w-full max-w-[1180px] px-4 pb-3 pt-[max(0.9rem,env(safe-area-inset-top))] md:px-8 md:pb-5 md:pt-6">
+        <div className="flex items-baseline gap-3">
+          <h1 className="font-display min-w-0 truncate text-[22px] font-semibold leading-none md:text-[26px]">{title}</h1>
+          <LiveClock className="font-display text-[22px] font-semibold leading-none tabular-nums text-muted md:text-[26px]" />
+        </div>
+        <p className="mt-2 text-[13.5px] leading-relaxed text-ink-2">
+          {lede}
+          {overdue.matters.length > 0 ? (
+            <button onClick={() => ui.go("overdue")} className="font-medium text-accent hover:underline">
+              {overdue.matters.length} overdue still matter{overdue.matters.length === 1 ? "s" : ""}
+            </button>
+          ) : (
+            overdue.old.length > 0 && (
+              <button onClick={() => ui.go("overdue")} className="font-medium text-accent hover:underline">
+                {overdue.old.length} old blocks to clear
+              </button>
+            )
+          )}
+        </p>
       </header>
 
-      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] md:px-10 md:pb-10">
-        <div className="mx-auto grid max-w-[1100px] grid-cols-1 gap-4 md:grid-cols-[1.1fr_0.9fr] md:gap-5">
-          <div className="flex min-w-0 flex-col gap-4 md:gap-5">
-            <NowCard current={current} next={rest[0]} now={now} listName={listName} />
+      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] md:px-8 md:pb-10">
+        <div className="mx-auto grid max-w-[1180px] grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+          {/* Phone: one column in the order Now, gap, rest of today, coming up, priorities, next steps. */}
+          <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
+            <div className="order-1 min-w-0">
+              <NowCard current={current} next={rest[0]} now={now} listName={listName} />
+            </div>
 
-            <section className={card}>
+            <section className={`${card} order-3`}>
               <h2 className={cardTitle}>Rest of today</h2>
               {earlier.length > 0 && (
                 <button onClick={() => setShowEarlier(!showEarlier)} className="mb-2 flex items-center gap-1 text-[12.5px] text-muted hover:text-ink">
@@ -117,13 +155,19 @@ export function HomeView() {
                 </div>
               )}
             </section>
+
+            <div className="order-5 min-w-0">
+              <PrioritiesCard today={today} />
+            </div>
           </div>
 
-          <div className="flex min-w-0 flex-col gap-4 md:gap-5">
-            <GapCard gap={gaps[0]} candidates={gapCandidates(state, today, now)} today={today} now={now} />
+          <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
+            <div className="order-2 min-w-0 empty:hidden">
+              <GapCard gap={gaps[0]} candidates={gapCandidates(state, today, now)} today={today} now={now} />
+            </div>
 
             {coming.length > 0 && (
-              <section className={card}>
+              <section className={`${card} order-4`}>
                 <h2 className={cardTitle}>Coming up</h2>
                 <ul>
                   {coming.slice(0, 6).map((c) => (
@@ -134,7 +178,7 @@ export function HomeView() {
             )}
 
             {projects.length > 0 && (
-              <section className={card}>
+              <section className={`${card} order-6`}>
                 <h2 className={cardTitle}>Next step on each project</h2>
                 <ul>
                   {projects.map(({ p, next }) => (
@@ -155,28 +199,81 @@ export function HomeView() {
           </div>
         </div>
 
-        {(overdue.matters.length > 0 || overdue.old.length > 0) && (
-          <button
-            onClick={() => ui.go("overdue")}
-            className="mx-auto mt-4 flex w-full max-w-[1100px] items-center gap-3 rounded-[var(--radius-lg)] border border-dashed border-line-strong px-4 py-2.5 text-left text-[13px] text-ink-2 hover:bg-hover md:mt-5"
-          >
-            {overdue.matters.length > 0 && (
-              <span className="flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-danger" />
-                {overdue.matters.length} overdue still matter{overdue.matters.length === 1 ? "s" : ""}
-              </span>
-            )}
-            {overdue.old.length > 0 && (
-              <span className="flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-line-strong" />
-                {overdue.old.length} old block{overdue.old.length === 1 ? "" : "s"}
-              </span>
-            )}
-            <span className="ml-auto font-medium text-accent">Review</span>
-          </button>
-        )}
       </div>
     </div>
+  );
+}
+
+const BOX_LABEL: Record<Box, { title: string; tone: string }> = {
+  do: { title: "Do now", tone: "var(--danger)" },
+  plan: { title: "Plan it", tone: "var(--accent)" },
+  quick: { title: "Quick, or hand off", tone: "var(--warn)" },
+  later: { title: "Later, or drop it", tone: "var(--ink-2)" },
+};
+
+/** The four Priorities boxes, the top 3 of each. Chips narrow it to a list or project; the rest is on Priorities. */
+function PrioritiesCard({ today }: { today: string }) {
+  const state = useAppState();
+  const ui = useUI();
+  const [saved, setFilter] = usePref<string | null>("matrixFilter", null);
+  const lists = [...state.lists].sort((a, b) => a.order - b.order);
+  const projects = sortProjects(state.projects ?? []).filter((p) => p.status !== "done");
+  const filter = saved && (lists.some((l) => `list:${l.id}` === saved) || projects.some((p) => `project:${p.id}` === saved)) ? saved : null;
+  const boxes = useMemo(() => priorityBoxes(state, today, filter), [state, today, filter]);
+  return (
+    <section className={card}>
+      <h2 className="mb-2.5 flex items-center justify-between gap-2">
+        <span className="text-[15px] font-semibold">Priorities</span>
+        <button onClick={() => ui.go("matrix")} className="text-[13px] font-medium text-accent hover:underline">
+          Open Priorities
+        </button>
+      </h2>
+      <div className="mb-3 flex flex-wrap gap-1.5 [&>*]:shrink-0">
+        <Chip on={!filter} onClick={() => setFilter(null)}>
+          Everything
+        </Chip>
+        {lists.map((l) => (
+          <Chip key={l.id} on={filter === `list:${l.id}`} onClick={() => setFilter(`list:${l.id}`)}>
+            <span className="h-[7px] w-[7px] rounded-full" style={{ background: l.color }} />
+            {l.name}
+          </Chip>
+        ))}
+        {projects.map((p) => (
+          <Chip key={p.id} on={filter === `project:${p.id}`} onClick={() => setFilter(`project:${p.id}`)}>
+            <span className="h-[7px] w-[7px] rounded-[2px]" style={{ background: projectColor(p, state.projects ?? []) }} />
+            {(p.clientId && (state.clients ?? []).find((c) => c.id === p.clientId)?.business) || shortName(p.name)}
+          </Chip>
+        ))}
+      </div>
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        {BOXES.map(({ id }) => {
+          const tasks = boxes[id];
+          return (
+            <div key={id} className="min-w-0 rounded-[var(--radius-md)] bg-sunken px-3 py-2.5">
+              <h3 className="mb-1 flex justify-between text-[12.5px] font-semibold" style={{ color: BOX_LABEL[id].tone }}>
+                {BOX_LABEL[id].title}
+                <span className="font-medium tabular-nums text-muted">{tasks.length || ""}</span>
+              </h3>
+              {tasks.length === 0 && <p className="py-1 text-[13px] text-muted">Nothing here</p>}
+              {tasks.slice(0, 3).map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => ui.openEdit(t.id)}
+                  className="block w-full truncate border-t border-line py-[5px] text-left text-[13px] first-of-type:border-t-0 hover:text-accent"
+                >
+                  {t.title}
+                </button>
+              ))}
+              {tasks.length > 3 && (
+                <button onClick={() => ui.go("matrix")} className="pt-0.5 text-[12px] font-medium text-accent hover:underline">
+                  +{tasks.length - 3} more
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

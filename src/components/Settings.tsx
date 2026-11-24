@@ -172,6 +172,25 @@ export function SettingsEditor({ onClose }: { onClose: () => void }) {
         )}
       </Field>
 
+      <Field label="Journal" hint="At this time the planner asks how today went (once, if you haven't written it). Off: it never asks, the Journal page still works.">
+        <label className="flex items-center gap-2 text-[13.5px]">
+          <input
+            type="checkbox"
+            className="h-4 w-4 accent-[var(--accent)]"
+            checked={(form.journalAt ?? "22:30") !== ""}
+            onChange={(e) => set({ journalAt: e.target.checked ? "22:30" : "" })}
+          />
+          Ask how today went at
+          <input
+            type="time"
+            className={smallSelect}
+            value={form.journalAt ?? "22:30"}
+            disabled={(form.journalAt ?? "22:30") === ""}
+            onChange={(e) => set({ journalAt: e.target.value })}
+          />
+        </label>
+      </Field>
+
       <Field label="Countdown alerts" hint="Sent at 9am for anything you're counting down to.">
         <div className="flex flex-wrap gap-1.5">
           {COUNTDOWN_CHOICES.map((d) => {

@@ -24,7 +24,8 @@ const TABS: { value: ViewId; label: string }[] = [
   { value: "closed", label: "Completed" },
 ];
 
-export function TaskList({ view, onMenu, onPick }: { view: ViewId; onMenu: () => void; onPick: (v: ViewId) => void }) {
+/** `embedded`: inside a space's To-dos tab, which already shows the name, so no title here. */
+export function TaskList({ view, onMenu, onPick, embedded = false }: { view: ViewId; onMenu: () => void; onPick: (v: ViewId) => void; embedded?: boolean }) {
   const state = useAppState();
   const ui = useUI();
   const now = useNow();
@@ -50,15 +51,18 @@ export function TaskList({ view, onMenu, onPick }: { view: ViewId; onMenu: () =>
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <header className="mx-auto flex w-full max-w-[840px] items-center gap-2.5 px-4 pb-3 pt-[max(0.9rem,env(safe-area-inset-top))] md:px-10 md:pb-4 md:pt-7">
-        <button onClick={onMenu} className="order-last -mr-1.5 rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink md:hidden" aria-label="Lists">
-          <Icon name="menu" />
-        </button>
-        <h1 className="font-display min-w-0 flex-1 truncate text-[22px] font-semibold leading-none md:text-[26px]">
+      <header className={`mx-auto flex w-full max-w-[840px] items-center gap-2.5 px-4 md:px-10 ${embedded ? "pb-1 pt-2" : "pb-3 pt-[max(0.9rem,env(safe-area-inset-top))] md:pb-4 md:pt-7"}`}>
+        {!embedded && (
+          <button onClick={onMenu} className="order-last -mr-1.5 rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink md:hidden" aria-label="Lists">
+            <Icon name="menu" />
+          </button>
+        )}
+        {embedded && <span className="flex-1" />}
+        {!embedded && <h1 className="font-display min-w-0 flex-1 truncate text-[22px] font-semibold leading-none md:text-[26px]">
           {currentList && <span className="mr-2.5 inline-block h-2.5 w-2.5 -translate-y-[3px] rounded-full" style={{ background: currentList.color }} />}
           {viewTitle(view, state)}
           {total > 0 && view !== "closed" && <span className="ml-2.5 text-[15px] font-normal text-muted tabular-nums">{total}</span>}
-        </h1>
+        </h1>}
         {total > 0 && (
           <button
             onClick={() => (selecting ? stopSelecting() : setSelecting(true))}

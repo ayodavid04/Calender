@@ -49,3 +49,6 @@ next-env.d.ts
 # Supabase CLI scratch
 supabase/.temp/
 backups/
+
+# notes script cache (copies of private notes)
+.notes-sync/

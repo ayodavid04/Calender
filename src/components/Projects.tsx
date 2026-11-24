@@ -4,11 +4,14 @@ import { useMemo, useState } from "react";
 import { addLogEntry, addProjectLink, deleteLogEntry, deleteProject, deleteProjectLink, saveProject, toggleDone, uid, updateTask, useAppState } from "@/lib/store";
 import { fmtDay, fmtDayLong, todayYmd, ymd } from "@/lib/dates";
 import { COLUMNS, PROJECT_COLORS, STATUS_NAMES, columnOf, doneSoFar, moveToColumn, nextUp, progress, projectColor, projectTasks, sortProjects, type Column } from "@/lib/projects";
-import type { Client, Feature, NoteKind, Project, ProjectMethod, ProjectStatus, Task } from "@/lib/types";
+import type { Client, Feature, Project, ProjectMethod, ProjectStatus, Task } from "@/lib/types";
+import { noteTarget } from "@/lib/home";
+import { filterNotes, slug, useNotes } from "@/lib/notes";
+import { NoteComposer, NoteFeed } from "./Notes";
 import { Field, Segmented, Sheet, ghostButton, inputClass, primaryButton } from "./Sheet";
 import { Icon } from "./Icon";
 import { QuickAdd } from "./QuickAdd";
-import { PRIORITY_COLORS, usePref, useUI } from "./ui";
+import { PRIORITY_COLORS, useNow, usePref, useUI } from "./ui";
 
 /* ---------- Small shared pieces ---------- */
 
@@ -148,146 +151,187 @@ export function ProjectsHome({ onMenu }: { onMenu: () => void }) {
 
 /* ---------- One project ---------- */
 
-type Tab = "board" | "parts" | "log";
+type Tab = "board" | "parts" | "log" | "files";
 
 /** `initialPart` comes from picking a part under the project in the sidebar: it opens the board on that part. */
 export function ProjectView({ projectId, initialPart = null, onMenu }: { projectId: string; initialPart?: string | null; onMenu: () => void }) {
   const state = useAppState();
   const ui = useUI();
+  const now = useNow();
   const project = (state.projects ?? []).find((p) => p.id === projectId);
   const [savedTab, setTab] = usePref<Tab>("projectTab", "board");
   const [pickedTab, setPickedTab] = useState(false);
   const tab: Tab = initialPart && !pickedTab ? "board" : savedTab;
   const [part, setPart] = useState<string | null>(initialPart);
+  const [folded, setFolded] = usePref<boolean>("projectNotesFolded", false);
+  const [full, setFull] = useState(false);
   if (!project) return null;
 
   const client = project.clientId ? (state.clients ?? []).find((c) => c.id === project.clientId) : undefined;
+  const space = state.lists.find((l) => l.id === project.listId);
   const tasks = projectTasks(state, project.id);
   const p = progress(tasks);
   const parts = new Map(project.features.map((f) => [f.id, f]));
   const shownPart = part && parts.has(part) ? part : null;
+  // A note written during this project's block links to that block.
+  const target = noteTarget(state, now);
+  const linkTask = target && target.projectId === project.id ? target : undefined;
+
+  if (full) return <ProjectNotesFull project={project} linkTask={linkTask} onBack={() => setFull(false)} onMenu={onMenu} />;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Header title={project.name} onMenu={onMenu}>
-        <button onClick={() => ui.openProject(project.id)} className="rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink" aria-label="Edit project">
-          <Icon name="edit" size={16} />
-        </button>
-      </Header>
+    <div className="flex min-h-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Header title={project.name} onMenu={onMenu}>
+          <button onClick={() => ui.openProject(project.id)} className="rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink" aria-label="Edit project">
+            <Icon name="edit" size={16} />
+          </button>
+        </Header>
 
-      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] md:px-10 md:pb-10">
-        <div className="mx-auto max-w-[1040px]">
-          <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-ink-2">
-            <span className="h-[11px] w-[11px] shrink-0 rounded-full" style={{ background: projectColor(project, state.projects ?? []) }} aria-hidden />
-            {client ? (
-              <button onClick={() => ui.go(`client:${client.id}`)} className="flex items-center gap-1.5 font-medium text-ink hover:text-accent">
-                <Icon name="user" size={14} className="text-muted" />
-                {client.business || client.name}
-                {client.business && client.name && <span className="font-normal text-muted">{client.name}</span>}
-              </button>
-            ) : (
-              <span className="rounded-full bg-[rgba(122,79,201,0.12)] px-2.5 py-[2px] text-[12px] font-semibold text-[#7a4fc9]">Personal project</span>
-            )}
-            <span className="text-muted">Run as {METHOD_NAMES[project.method ?? "kanban"].toLowerCase()}</span>
-            <StatusPill status={project.status} />
-            {project.start && <span className="text-muted">Started {fmtDay(project.start)}</span>}
-            {project.due && <span className="text-muted">Due {fmtDay(project.due)}</span>}
-          </div>
-
-          <div className="mb-6 rounded-[var(--radius-lg)] border border-line bg-surface px-4 py-3.5">
-            <div className="mb-2 flex items-baseline gap-2">
-              <span className="font-display text-[26px] font-semibold leading-none tabular-nums">{p.pct}%</span>
-              <span className="text-[13px] text-muted">{p.total ? `${p.done} of ${p.total} to-dos done` : "Add to-dos to track how far along it is"}</span>
-            </div>
-            <Progress done={p.done} total={p.total} />
-            {project.notes && <p className="mt-3 whitespace-pre-line text-[13.5px] leading-relaxed text-ink-2">{project.notes}</p>}
-          </div>
-
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
-          <div className="min-w-0">
-          <div className="mb-5 flex gap-5 border-b border-line">
-            {([
-              { value: "board", label: project.method === "list" ? "To-dos" : "Board" },
-              { value: "parts", label: "Parts" },
-              { value: "log", label: "Done so far" },
-            ] as { value: Tab; label: string }[]).map((t) => (
-              <button
-                key={t.value}
-                onClick={() => {
-                  setPickedTab(true);
-                  setTab(t.value);
-                }}
-                aria-current={tab === t.value ? "page" : undefined}
-                className={`-mb-px border-b-2 pb-2 text-[13.5px] font-medium transition-colors ${tab === t.value ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"}`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
-          {tab === "board" && project.method === "list" && <PartCard project={project} partId={null} title="To-dos" tasks={tasks} />}
-          {tab === "board" && project.method !== "list" && (
-            <>
-              {project.features.length > 0 && project.method === "stages" && <StageStrip project={project} tasks={tasks} shown={shownPart} onPick={setPart} />}
-              {project.features.length > 0 && project.method !== "stages" && (
-                <div className="thin-scroll -mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-1">
-                  <Chip on={!shownPart} onClick={() => setPart(null)}>All parts</Chip>
-                  {project.features.map((f) => (
-                    <Chip key={f.id} on={shownPart === f.id} onClick={() => setPart(f.id)}>{f.title}</Chip>
-                  ))}
-                </div>
+        <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] md:px-10 md:pb-10">
+          <div className="mx-auto max-w-[1040px]">
+            <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-ink-2">
+              <span className="h-[11px] w-[11px] shrink-0 rounded-[3px]" style={{ background: projectColor(project, state.projects ?? []) }} aria-hidden />
+              {client ? (
+                <button onClick={() => ui.go(`client:${client.id}`)} className="flex items-center gap-1.5 font-medium text-ink hover:text-accent">
+                  <Icon name="user" size={14} className="text-muted" />
+                  {client.business || client.name}
+                </button>
+              ) : (
+                <span className="rounded-full bg-[rgba(201,130,25,0.14)] px-2.5 py-[2px] text-[12px] font-semibold text-[#8a5a00]">Personal project</span>
               )}
-              <div className="mb-5 max-w-[560px]">
-                <QuickAdd
-                  key={shownPart ?? "all"}
-                  defaults={{ projectId: project.id, featureId: shownPart, listId: project.listId }}
-                  placeholder={shownPart ? `Add to ${parts.get(shownPart)!.title}` : "Add a to-do to this project"}
-                />
+              <span className="text-muted">{METHOD_NAMES[project.method ?? "kanban"]}</span>
+              <StatusPill status={project.status} />
+              {project.start && <span className="text-muted">Started {fmtDay(project.start)}</span>}
+              {project.due && <span className="text-muted">Due {fmtDay(project.due)}</span>}
+              {space && (
+                <button onClick={() => ui.go(`list:${space.id}`)} className="flex items-center gap-1.5 text-muted hover:text-ink">
+                  <span className="h-[7px] w-[7px] rounded-full" style={{ background: space.color }} />
+                  {space.name} space
+                </button>
+              )}
+              {project.folder && (
+                <button onClick={() => navigator.clipboard?.writeText(project.folder!)} title="Copy the folder path" className="flex items-center gap-1.5 text-muted hover:text-ink">
+                  <Icon name="folder" size={13} />
+                  {project.folder}
+                </button>
+              )}
+            </div>
+
+            <div className="mb-5 rounded-[var(--radius-lg)] border border-line bg-surface px-4 py-3.5 md:px-5">
+              <div className="mb-2 flex items-baseline gap-2">
+                <span className="font-display text-[28px] font-semibold leading-none tabular-nums">{p.pct}%</span>
+                <span className="text-[13px] text-muted">{p.total ? `${p.done} of ${p.total} to-dos done` : "Add to-dos to track how far along it is"}</span>
               </div>
-              <Board tasks={shownPart ? tasks.filter((t) => t.featureId === shownPart) : tasks} parts={parts} />
-            </>
-          )}
-          {tab === "parts" && <Parts project={project} tasks={tasks} />}
-          {tab === "log" && <Log project={project} tasks={tasks} />}
-          </div>
-          <aside className="flex min-w-0 flex-col gap-4">
-            <Notes project={project} />
-            <Links project={project} />
-            <Connected project={project} tasks={tasks} />
-          </aside>
+              <Progress done={p.done} total={p.total} />
+              {project.notes && <Description key={project.id} text={project.notes} />}
+            </div>
+
+            {project.features.length > 0 && project.method !== "list" && <PartsBar project={project} tasks={tasks} shown={shownPart} onPick={setPart} />}
+
+            <div className="mb-5 flex gap-5 overflow-x-auto shadow-[inset_0_-1px_0_var(--line)] [scrollbar-width:none]">
+              {([
+                { value: "board", label: shownPart ? parts.get(shownPart)!.title : project.method === "list" ? "To-dos" : "Board" },
+                { value: "parts", label: project.method === "stages" ? "Stages" : "Parts" },
+                { value: "log", label: "Done so far" },
+                { value: "files", label: "Files and links" },
+              ] as { value: Tab; label: string }[]).map((t) => (
+                <button
+                  key={t.value}
+                  onClick={() => {
+                    setPickedTab(true);
+                    setTab(t.value);
+                  }}
+                  aria-current={tab === t.value ? "page" : undefined}
+                  className={`max-w-[220px] shrink-0 truncate border-b-2 pb-2 text-[13.5px] font-medium transition-colors ${tab === t.value ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"}`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {tab === "board" && project.method === "list" && <PartCard project={project} partId={null} title="To-dos" tasks={tasks} />}
+            {tab === "board" && project.method !== "list" && (
+              <>
+                <div className="mb-5 max-w-[560px]">
+                  <QuickAdd
+                    key={shownPart ?? "all"}
+                    defaults={{ projectId: project.id, featureId: shownPart, listId: project.listId }}
+                    placeholder={shownPart ? `Add to ${parts.get(shownPart)!.title}` : "Add a to-do to this project"}
+                  />
+                </div>
+                <Board tasks={shownPart ? tasks.filter((t) => t.featureId === shownPart) : tasks} parts={parts} />
+              </>
+            )}
+            {tab === "parts" && <Parts project={project} tasks={tasks} />}
+            {tab === "log" && <Log project={project} tasks={tasks} />}
+            {tab === "files" && <Links project={project} />}
+
+            {/* On narrower screens the notes sit under the board. */}
+            <section className="mt-8 overflow-hidden rounded-[var(--radius-lg)] border border-line bg-surface lg:hidden">
+              <ProjectNotes project={project} part={shownPart} linkTask={linkTask} onFull={() => setFull(true)} />
+            </section>
           </div>
         </div>
       </div>
+
+      {folded ? (
+        <aside className="hidden w-[46px] shrink-0 flex-col items-center border-l border-line bg-surface pt-5 lg:flex">
+          <button onClick={() => setFolded(false)} className="flex flex-col items-center gap-2 rounded-[var(--radius-md)] px-1.5 py-2 text-muted hover:bg-hover hover:text-ink" title="Show the notes">
+            <Icon name="note" size={17} />
+            <span className="text-[12px] font-medium [writing-mode:vertical-rl]">Notes</span>
+          </button>
+        </aside>
+      ) : (
+        <aside className="hidden w-[340px] shrink-0 flex-col border-l border-line bg-surface lg:flex">
+          <ProjectNotes project={project} part={shownPart} linkTask={linkTask} onFull={() => setFull(true)} onFold={() => setFolded(true)} />
+        </aside>
+      )}
     </div>
   );
 }
 
 export const METHOD_NAMES: Record<ProjectMethod, string> = { kanban: "Kanban", stages: "Stages", list: "Simple list" };
 
-/** Stages in order: done ones ticked, the first unfinished one is where you are. Tap one to see only its to-dos. */
-function StageStrip({ project, tasks, shown, onPick }: { project: Project; tasks: Task[]; shown: string | null; onPick: (id: string | null) => void }) {
+/** The project's description: the first few lines, the rest one tap away. */
+function Description({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 320 || text.split("\n").length > 4;
+  return (
+    <div className="mt-3">
+      <p className={`whitespace-pre-line text-[13.5px] leading-relaxed text-ink-2 ${long && !open ? "line-clamp-4" : ""}`}>{text}</p>
+      {long && (
+        <button onClick={() => setOpen((o) => !o)} className="mt-1 text-[12.5px] font-medium text-accent hover:underline">
+          {open ? "Show less" : "Show all"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Every part with its own progress bar. The project's % is made of these. Tap one to see only its board. */
+function PartsBar({ project, tasks, shown, onPick }: { project: Project; tasks: Task[]; shown: string | null; onPick: (id: string | null) => void }) {
   const states = project.features.map((f) => {
     const p = progress(tasks.filter((t) => t.featureId === f.id));
-    return { f, done: p.total > 0 && p.done === p.total };
+    return { f, p, done: p.total > 0 && p.done === p.total };
   });
   const currentId = states.find((s) => !s.done)?.f.id;
   return (
-    <div className="thin-scroll -mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-1">
-      <Chip on={!shown} onClick={() => onPick(null)}>All stages</Chip>
-      {states.map(({ f, done }, i) => {
+    <div className="thin-scroll -mx-1 mb-5 grid auto-cols-[minmax(86px,1fr)] grid-flow-col gap-1.5 overflow-x-auto px-1 pb-2 pt-1">
+      {states.map(({ f, p, done }) => {
         const on = shown === f.id;
-        const current = f.id === currentId;
         return (
           <button
             key={f.id}
             onClick={() => onPick(on ? null : f.id)}
             aria-pressed={on}
-            className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-[5px] text-[13px] font-medium transition-colors ${
-              on ? "bg-ink text-canvas" : current ? "bg-accent text-accent-ink" : done ? "bg-[rgba(63,155,110,0.12)] text-[#3f9b6e]" : "bg-sunken text-muted hover:text-ink"
-            }`}
+            title={`${f.title}: ${p.done} of ${p.total} done`}
+            className={`min-w-0 rounded-[var(--radius-sm)] px-1 pb-1 pt-1 text-left transition-colors hover:bg-hover ${on ? "bg-accent-soft" : ""}`}
           >
-            {done ? <Icon name="check" size={12} /> : <span className="tabular-nums opacity-70">{i + 1}</span>}
-            {f.title.replace(/^\d+\.\s*/, "")}
+            <span className={`mb-1.5 block h-[6px] overflow-hidden rounded-full bg-sunken ${on ? "ring-2 ring-accent ring-offset-1 ring-offset-canvas" : ""}`}>
+              <span className="block h-full rounded-full bg-[#23824f]" style={{ width: `${p.total ? (p.done / p.total) * 100 : 0}%` }} />
+            </span>
+            <span className={`line-clamp-2 block text-[11.5px] leading-[14px] ${on || f.id === currentId ? "font-semibold text-ink" : done ? "text-[#23824f]" : "text-muted"}`}>{f.title}</span>
           </button>
         );
       })}
@@ -295,74 +339,174 @@ function StageStrip({ project, tasks, shown, onPick }: { project: Project; tasks
   );
 }
 
-const NOTE_KINDS: { value: NoteKind; label: string; tone: string }[] = [
-  { value: "note", label: "Note", tone: "var(--muted)" },
-  { value: "decision", label: "Decision", tone: "var(--accent)" },
-  { value: "evidence", label: "Evidence", tone: "#3f9b6e" },
-  { value: "agent", label: "Agent", tone: "var(--warn)" },
-];
+type NotesTab = "part" | "all" | "decision";
 
-/** Decisions, evidence and notes kept with the project, newest first. Agents will add theirs here too. */
-function Notes({ project }: { project: Project }) {
-  const [text, setText] = useState("");
-  const [kind, setKind] = useState<NoteKind>("note");
-  const notes = [...project.log].sort((a, b) => (a.at < b.at ? 1 : -1));
-  const add = () => {
-    if (!text.trim()) return;
-    addLogEntry(project.id, text.trim(), new Date().toISOString(), kind);
-    setText("");
-  };
+/** The project's notes beside its board: the part you're looking at, or all of them. Write one at the bottom. */
+function ProjectNotes({ project, part, linkTask, onFull, onFold }: { project: Project; part: string | null; linkTask?: Task; onFull: () => void; onFold?: () => void }) {
+  const { notes } = useNotes();
+  const mine = useMemo(() => filterNotes(notes, { project: project.id }), [notes, project.id]);
+  const [picked, setPicked] = useState<NotesTab>("part");
+  const tab: NotesTab = picked === "part" && !part ? "all" : picked;
+  const shown = tab === "part" ? filterNotes(mine, { part }) : tab === "decision" ? filterNotes(mine, { types: ["decision"] }) : mine;
+  const partTitle = part ? project.features.find((f) => f.id === part)?.title : undefined;
+  const decisions = mine.filter((n) => n.kind === "decision").length;
+
   return (
-    <section className="rounded-[var(--radius-lg)] border border-line bg-surface px-4 py-3.5">
-      <h2 className="mb-2.5 text-[13px] font-medium text-muted">Notes</h2>
-      <form
-        className="mb-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          add();
-        }}
-      >
-        <div className="mb-1.5 flex flex-wrap gap-1">
-          {NOTE_KINDS.filter((k) => k.value !== "agent").map((k) => (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="border-b border-line px-4 pt-4">
+        <div className="flex items-center gap-1.5">
+          <h2 className="flex-1 text-[15px] font-semibold">Notes on this project</h2>
+          <button onClick={onFull} className="rounded-[var(--radius-sm)] border border-line p-1.5 text-muted hover:bg-hover hover:text-ink" aria-label="Open the notes full size" title="Open the notes full size">
+            <Icon name="expand" size={14} />
+          </button>
+          {onFold && (
+            <button onClick={onFold} className="rounded-[var(--radius-sm)] border border-line p-1.5 text-muted hover:bg-hover hover:text-ink" aria-label="Fold the notes away" title="Fold the notes away">
+              <Icon name="fold" size={14} />
+            </button>
+          )}
+        </div>
+        <nav className="mt-2.5 flex gap-4">
+          {([
+            ...(part ? [{ value: "part", label: "This part" }] : []),
+            { value: "all", label: `All ${mine.length || ""}` },
+            { value: "decision", label: `Decisions ${decisions || ""}` },
+          ] as { value: NotesTab; label: string }[]).map((t) => (
             <button
-              key={k.value}
-              type="button"
-              onClick={() => setKind(k.value)}
-              aria-pressed={kind === k.value}
-              className={`rounded-full px-2.5 py-[3px] text-[12px] font-medium transition-colors ${kind === k.value ? "bg-ink text-canvas" : "bg-sunken text-muted hover:text-ink"}`}
+              key={t.value}
+              onClick={() => setPicked(t.value)}
+              className={`-mb-px border-b-2 pb-2 text-[13px] font-medium ${tab === t.value ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"}`}
             >
-              {k.label}
+              {t.label.trim()}
             </button>
           ))}
+        </nav>
+      </div>
+      <div className="thin-scroll max-h-[520px] flex-1 overflow-y-auto px-4 lg:max-h-none">
+        <NoteFeed notes={shown} compact empty={tab === "part" && partTitle ? `Nothing on ${partTitle} yet.` : "No notes on this project yet."} />
+      </div>
+      <p className="px-4 pb-2 pt-1 text-[11.5px] leading-snug text-muted">
+        {project.folder ? (
+          <>
+            Also written to <b className="font-semibold text-ink-2">notes/</b> in {project.folder.split(/[\\/]/).filter(Boolean).pop()}, so Claude in Cursor reads them.
+          </>
+        ) : (
+          "Give the project a folder (edit it) and its notes get written into it for Cursor."
+        )}
+      </p>
+      <div className="px-3 pb-3">
+        <NoteComposer
+          key={`${project.id}:${part ?? ""}`}
+          compact
+          defaults={{ project_id: project.id, part_id: part, space_id: project.listId }}
+          linkTask={linkTask}
+          types={["note", "decision", "evidence", "session"]}
+          placeholder={partTitle ? `Note on ${partTitle}...` : "Note on this project..."}
+        />
+      </div>
+    </div>
+  );
+}
+
+type FullShow = "all" | "decision" | "evidence" | "session" | "claude" | `part:${string}`;
+
+/** The notes opened out: pick by kind or by part, read them at full size, and see how they land in the repo. */
+function ProjectNotesFull({ project, linkTask, onBack, onMenu }: { project: Project; linkTask?: Task; onBack: () => void; onMenu: () => void }) {
+  const { notes } = useNotes();
+  const mine = useMemo(() => filterNotes(notes, { project: project.id }), [notes, project.id]);
+  const [show, setShow] = useState<FullShow>("all");
+  const part = show.startsWith("part:") ? show.slice(5) || null : undefined;
+  const shown =
+    show === "all"
+      ? mine
+      : show === "decision" || show === "evidence"
+        ? filterNotes(mine, { types: [show] })
+        : show === "session"
+          ? filterNotes(mine, { types: ["session"], author: "me" })
+          : show === "claude"
+            ? filterNotes(mine, { author: "agents" })
+            : filterNotes(mine, { part: part ?? null });
+  const count = (f: Parameters<typeof filterNotes>[1]) => filterNotes(mine, f).length;
+  const folderName = project.folder?.split(/[\\/]/).filter(Boolean).pop();
+
+  const row = (value: FullShow, label: string, n: number) => (
+    <button
+      key={value}
+      onClick={() => setShow(value)}
+      className={`flex h-[30px] w-full items-center gap-2 rounded-[var(--radius-sm)] px-2.5 text-left text-[13px] ${show === value ? "bg-accent-soft font-medium text-ink" : "text-ink-2 hover:bg-hover"}`}
+    >
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span className="text-[12px] tabular-nums text-muted">{n}</span>
+    </button>
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1">
+      <nav className="thin-scroll hidden w-[240px] shrink-0 overflow-y-auto border-r border-line px-3 py-5 md:block">
+        <p className="px-1 text-[12px] text-muted">{project.name}</p>
+        <h1 className="font-display px-1 text-[20px] font-semibold">Notes</h1>
+        <button onClick={onBack} className="mb-4 mt-2.5 rounded-[var(--radius-sm)] border border-line px-2.5 py-1 text-[12px] font-medium text-ink-2 hover:bg-hover">
+          Back to the board
+        </button>
+        <p className="mb-1 px-1 text-[12px] font-medium text-muted">Show</p>
+        {row("all", "All notes", mine.length)}
+        {row("decision", "Decisions", count({ types: ["decision"] }))}
+        {row("evidence", "Evidence", count({ types: ["evidence"] }))}
+        {row("session", "Your sessions", count({ types: ["session"], author: "me" }))}
+        {row("claude", "Claude and agents", count({ author: "agents" }))}
+        <p className="mb-1 mt-4 px-1 text-[12px] font-medium text-muted">By part</p>
+        {project.features.map((f) => row(`part:${f.id}`, f.title, count({ part: f.id })))}
+        {row("part:", "Not in a part", count({ part: null }))}
+      </nav>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex items-center gap-2 border-b border-line px-4 py-3 md:hidden">
+          <button onClick={onBack} className="rounded-[var(--radius-sm)] border border-line px-2.5 py-1 text-[12px] font-medium">Back</button>
+          <h1 className="flex-1 truncate text-[16px] font-semibold">Notes: {project.name}</h1>
+          <button onClick={onMenu} className="rounded-[var(--radius-sm)] p-1.5 text-muted" aria-label="Menu">
+            <Icon name="menu" />
+          </button>
+        </header>
+        <div className="thin-scroll flex-1 overflow-y-auto px-4 md:px-8">
+          <div className="mx-auto max-w-[760px]">
+            <NoteFeed notes={shown} empty="No notes here yet." />
+          </div>
         </div>
-        <div className="flex gap-1.5">
-          <input className={`${inputClass} min-w-0 flex-1`} placeholder={kind === "decision" ? "What you chose and why" : kind === "evidence" ? "What you found" : "Add a note"} value={text} onChange={(e) => setText(e.target.value)} />
-          <button type="submit" className={primaryButton} disabled={!text.trim()}>Add</button>
+        <div className="px-3 pb-[calc(4.75rem+env(safe-area-inset-bottom))] pt-1 md:px-8 md:pb-5">
+          <NoteComposer
+            className="mx-auto max-w-[760px]"
+            defaults={{ project_id: project.id, part_id: part ?? null, space_id: project.listId }}
+            linkTask={linkTask}
+            types={show === "decision" ? ["decision", "note", "evidence", "session"] : show === "evidence" ? ["evidence", "note", "decision", "session"] : ["note", "decision", "evidence", "session"]}
+          />
         </div>
-      </form>
-      {notes.length === 0 && <p className="text-[12.5px] text-muted">Decisions, evidence and notes for this project go here.</p>}
-      <ul>
-        {notes.map((n) => {
-          const k = NOTE_KINDS.find((x) => x.value === (n.kind ?? "note"))!;
-          return (
-            <li key={n.id} className="group border-t border-line py-2 first:border-t-0">
-              <div className="flex items-center gap-2">
-                <span className="text-[10.5px] font-semibold uppercase tracking-[0.04em]" style={{ color: k.tone }}>{k.label}</span>
-                <span className="text-[11.5px] text-muted">{fmtDay(ymd(new Date(n.at)))}</span>
-                <button
-                  onClick={() => confirm("Delete this note?") && deleteLogEntry(project.id, n.id)}
-                  className="ml-auto p-0.5 text-muted opacity-0 hover:text-ink group-hover:opacity-100"
-                  aria-label="Delete note"
-                >
-                  <Icon name="x" size={12} />
-                </button>
-              </div>
-              <p className="mt-0.5 whitespace-pre-line text-[13px] leading-relaxed text-ink-2">{n.text}</p>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+      </div>
+
+      <aside className="thin-scroll hidden w-[330px] shrink-0 overflow-y-auto border-l border-line bg-surface px-5 py-5 xl:block">
+        <h3 className="mb-2 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-muted">In your repo</h3>
+        {project.folder ? (
+          <>
+            <p className="text-[13px] leading-relaxed text-muted">
+              Your laptop writes every note on this project into <b className="text-ink-2">notes/</b> in {folderName}, a minute or two after you post it. You never write anything twice, and Claude in Cursor reads them before it starts. The folder is kept out of GitHub, so your sessions stay private.
+            </p>
+            <pre className="mt-3 overflow-x-auto rounded-[var(--radius-md)] bg-sunken px-3 py-2.5 font-mono text-[11.5px] leading-[18px] text-ink">
+              {[
+                `${folderName}/`,
+                "└ notes/",
+                "  ├ README.md",
+                "  ├ decisions.md",
+                ...project.features.map((f) => `  ├ ${slug(f.title)}.md`),
+                "  ├ general.md",
+                "  └ images/",
+              ].join("\n")}
+            </pre>
+          </>
+        ) : (
+          <p className="text-[13px] leading-relaxed text-muted">
+            Set this project&apos;s folder (edit the project) and every note gets written into notes/ there, so Claude in Cursor reads them.
+          </p>
+        )}
+      </aside>
+    </div>
   );
 }
 
@@ -391,7 +535,7 @@ function Links({ project }: { project: Project }) {
           </button>
         )}
       </h2>
-      {links.length === 0 && !adding && <p className="text-[12.5px] text-muted">The code folder, the repo, docs.</p>}
+      {links.length === 0 && !adding && <p className="text-[12.5px] text-muted">The repo on GitHub, docs, the live site. (The project&apos;s own folder is set when you edit the project.)</p>}
       <ul>
         {links.map((l) => (
           <li key={l.id} className="group flex items-center gap-2 py-1">
@@ -424,43 +568,6 @@ function Links({ project }: { project: Project }) {
         </form>
       )}
     </section>
-  );
-}
-
-/** What this project ties into: its client, its list and the tags on its to-dos. */
-function Connected({ project, tasks }: { project: Project; tasks: Task[] }) {
-  const state = useAppState();
-  const ui = useUI();
-  const client = project.clientId ? (state.clients ?? []).find((c) => c.id === project.clientId) : undefined;
-  const list = state.lists.find((l) => l.id === project.listId);
-  const tags = [...new Set(tasks.flatMap((t) => t.tags))].sort();
-  if (!client && !list && !tags.length) return null;
-  const pill = "rounded-full border border-line-strong bg-surface px-2.5 py-[2px] text-[12px] text-ink-2 hover:border-accent hover:text-accent";
-  return (
-    <section className="rounded-[var(--radius-lg)] border border-line bg-surface px-4 py-3.5">
-      <h2 className="mb-2 text-[13px] font-medium text-muted">Connected to</h2>
-      <div className="flex flex-wrap gap-1.5">
-        {client && <button className={pill} onClick={() => ui.go(`client:${client.id}`)}>{client.business || client.name}</button>}
-        {list && <button className={pill} onClick={() => ui.go(`list:${list.id}`)}>{list.name}</button>}
-        {tags.map((t) => (
-          <button key={t} className={pill} onClick={() => ui.go(`tag:${t}`)}>#{t}</button>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      onClick={onClick}
-      aria-pressed={on}
-      className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-[5px] text-[13px] font-medium transition-colors ${
-        on ? "bg-ink text-canvas" : "bg-sunken text-muted hover:text-ink"
-      }`}
-    >
-      {children}
-    </button>
   );
 }
 
@@ -779,7 +886,7 @@ export function ProjectEditor({
   const defaultList = state.lists.find((l) => l.name.toLowerCase() === "travinyx")?.id ?? null;
   const [form, setForm] = useState<ProjectForm>(() =>
     existing
-      ? { clientId: existing.clientId, name: existing.name, notes: existing.notes, status: existing.status, start: existing.start, due: existing.due, listId: existing.listId, features: existing.features, method: existing.method ?? "kanban", color: existing.color }
+      ? { clientId: existing.clientId, name: existing.name, notes: existing.notes, status: existing.status, start: existing.start, due: existing.due, listId: existing.listId, features: existing.features, method: existing.method ?? "kanban", color: existing.color, folder: existing.folder }
       : { clientId: clientId ?? null, name: "", notes: "", status: "active", start: todayYmd(), due: null, listId: clientId ? defaultList : null, features: [], method: "kanban" },
   );
   const clients = state.clients ?? [];
@@ -898,6 +1005,9 @@ export function ProjectEditor({
               );
             })}
           </div>
+        </Field>
+        <Field label="Folder on your laptop" hint="Optional. Its notes get written into notes/ in this folder, so Claude in Cursor reads them.">
+          <input className={inputClass} placeholder="C:\dev\adventureworks-erp" value={form.folder ?? ""} onChange={(e) => set({ folder: e.target.value.trim() || undefined })} />
         </Field>
         <Field label="Status">
           <Segmented className="w-full" value={form.status} onChange={(status) => set({ status })} options={STATUSES.map((s) => ({ value: s, label: STATUS_NAMES[s] }))} />

@@ -12,12 +12,12 @@ import { useUI } from "./ui";
 
 /** The Clients screen: all projects, one client, or one project. */
 export type CrmPlace = "projects" | `client:${string}` | `project:${string}`;
-export type Place = "home" | "calendar" | "routines" | "matrix" | "focus" | CrmPlace | MsgPlace | ViewId;
+export type Place = "home" | "calendar" | "routines" | "matrix" | "focus" | "journal" | CrmPlace | MsgPlace | ViewId;
 
 export const isCrm = (p: Place): p is CrmPlace => p === "projects" || p.startsWith("client:") || p.startsWith("project:");
 
 /** Which of the main screens a place belongs to. Lists, tags and Completed sit with Projects. */
-export type Mode = "home" | "calendar" | "priorities" | "messages" | "crm" | "tasks";
+export type Mode = "home" | "calendar" | "priorities" | "journal" | "messages" | "crm" | "tasks";
 export const modeOf = (p: Place): Mode =>
   p === "home" || p === "overdue" || p === "focus"
     ? "home"
@@ -25,6 +25,8 @@ export const modeOf = (p: Place): Mode =>
       ? "calendar"
       : p === "matrix"
         ? "priorities"
+        : p === "journal"
+          ? "journal"
         : isMsg(p)
           ? "messages"
           : isCrm(p)

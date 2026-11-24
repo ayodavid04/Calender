@@ -1,4 +1,5 @@
-import { addDays, toDate } from "./dates";
+import { addDays, toDate, todayYmd } from "./dates";
+import { buildMatrix, type Box } from "./matrix";
 import type { AppState, Task } from "./types";
 
 /** A timed block on one day, with its start and end as epoch ms. */
@@ -141,4 +142,29 @@ export function gapCandidates(state: AppState, today: string, now: number): Task
     .filter((t) => t.time && toDate(today, t.time).getTime() + t.duration * MIN <= now)
     .sort((a, b) => Number(!!a.routineId) - Number(!!b.routineId) || b.priority - a.priority);
   return [...untimed, ...missed];
+}
+
+/**
+ * What a note written now is most likely about: the block on now, or else the one that ended in the last
+ * 45 minutes (you write how it went just after). The note links to it unless you take the link off.
+ */
+export function noteTarget(state: AppState, now: number): Task | undefined {
+  const blocks = blocksOn(state, todayYmd(new Date(now)));
+  const on = blocks.filter((b) => b.start <= now && b.end > now);
+  if (on.length) return on[on.length - 1].task;
+  const ended = blocks.filter((b) => b.end <= now && b.end > now - 45 * MIN).sort((a, b) => a.end - b.end);
+  return ended[ended.length - 1]?.task;
+}
+
+/**
+ * The Eisenhower boxes as Priorities and Home show them: no old blocks, routine slots or repeating sessions
+ * (those are schedule, not priorities), narrowed to one list ("list:<id>") or project ("project:<id>") if asked.
+ */
+export function priorityBoxes(state: AppState, today: string, filter: string | null = null): Record<Box, Task[]> {
+  const skip = new Set([...oldBlockIds(state, today), ...scheduleBlockIds(state)]);
+  const all = buildMatrix(state, today);
+  const keep = (t: Task) =>
+    !skip.has(t.id) && (!filter || (filter.startsWith("list:") ? `list:${t.listId}` === filter : `project:${t.projectId}` === filter));
+  for (const b of Object.keys(all) as Box[]) all[b] = all[b].filter(keep);
+  return all;
 }

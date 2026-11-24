@@ -116,6 +116,8 @@ export interface Settings {
   /** How many times to ask again if there's no answer, and how far apart. */
   followUps: number;
   followUpEvery: number; // minutes
+  /** When the night's journal entry is asked for ("22:30"). Missing = 22:30; "" = never ask. */
+  journalAt?: string;
   /** Where the user is, so the reminder server knows what "3pm" means. */
   timeZone: string;
   /** Pomodoro lengths, in minutes. */
@@ -228,6 +230,8 @@ export interface Project {
   /** How it's run. Missing = kanban. With "stages", the parts are steps done in order. */
   method?: ProjectMethod;
   links?: ProjectLink[];
+  /** The project's folder on the laptop (e.g. C:\dev\adventureworks-erp). Its notes are written into notes/ there. */
+  folder?: string;
   /** Its own colour, so projects don't all share their list's dot. Missing = one picked from PROJECT_COLORS. */
   color?: string;
   createdAt: string;
