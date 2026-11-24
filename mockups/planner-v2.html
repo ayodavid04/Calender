@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planner v2</title>
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=switzer@400,500,600&display=swap">
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@500,600&display=swap">
+<link rel="stylesheet" href="mockup.css">
+</head>
+<body>
+
+<div class="page-head">
+  <h1>Planner v2</h1>
+  <p>v1 with ChatGPT's changes on top. A static picture, not the real app, using your actual Tuesday at 16:35. Notes and agent updates are examples. What changed from v1:</p>
+  <ul>
+    <li>Home is lighter: the "Waiting on you" placeholder is gone until agents exist, and Coming up says what kind of thing each item is.</li>
+    <li>Overdue is split: the few things that still matter, and the old routine blocks you can clear in one go.</li>
+    <li>Tasks show as information first: cards, a timeline and stages. Done is a button on them, not a tick box.</li>
+    <li>Each project page is where its notes, decisions, evidence, files and agent updates live, linked to its tasks. That's the start of the second brain.</li>
+    <li>Making a project asks straight away: client project (pick the client) or personal project.</li>
+  </ul>
+</div>
+
+<!-- ============ 1. HOME ============ -->
+<div class="label"><h2>1. Home</h2><span>Less on it. Now, the rest of today, what's coming, and one next step per project.</span></div>
+<div class="frame">
+  <nav class="rail" data-on="home" data-notes="live"></nav>
+  <main class="main">
+    <div class="greet"><h1>Tuesday 24 November</h1><span class="sub">75 Hard, day 9 of 75</span></div>
+    <div class="grid">
+      <div class="col">
+        <div class="card now">
+          <h3>Now <span style="color:var(--accent);font-weight:600">16:30 to 17:15</span></h3>
+          <div class="t disp">Trading: gold notes, then 45 min</div>
+          <div class="meta">Trading</div>
+          <div class="bar"><i></i></div>
+          <div class="left"><span>Started 5 min ago</span><span>40 min left</span></div>
+          <div class="btns"><span class="btn p">Done</span><span class="btn">Not done, move it</span></div>
+        </div>
+        <div class="card">
+          <h3>Rest of today</h3>
+          <div class="earlier">Earlier: 5 blocks, show</div>
+          <div class="tl">
+            <div class="ti big" style="--c:#c8442f"><span class="tm">17:30</span><div class="tt">Gym C: chest and back</div><div class="sub">75 min, in 55 min</div></div>
+            <div class="ti small"><span class="tm">19:00</span><div class="tt">Dinner</div></div>
+            <div class="ti small"><span class="tm">20:00</span><div class="tt">Reading, 10 pages</div></div>
+            <div class="ti gap"><span class="tm">20:30</span><div class="tt">Free until 22:30</div></div>
+            <div class="ti small"><span class="tm">22:30</span><div class="tt">Night check</div></div>
+            <div class="ti small"><span class="tm">23:00</span><div class="tt">Phone out of the bedroom, bed by 23:30</div></div>
+          </div>
+        </div>
+      </div>
+      <div class="col">
+        <div class="card gapcard">
+          <h3>You've got a gap <span style="color:var(--accent);font-weight:600">20:30 to 22:30</span></h3>
+          <div class="q">25 minutes on MS 0.1, Run the setup script?</div>
+          <div class="why">It was on today and didn't get done. Even part of it counts.</div>
+          <div class="btns"><span class="btn p">Start 25 min</span><span class="btn">Something else</span><span class="btn">Not tonight</span></div>
+        </div>
+        <div class="card week">
+          <h3>Coming up</h3>
+          <div class="it"><span class="d">Wed 10:00</span>SC clearance answer to Dillon<span class="kind">deadline</span></div>
+          <div class="it"><span class="d">Sun</span>75 Hard week 2 review<span class="kind">milestone</span></div>
+          <div class="it"><span class="d">Mon 17:00</span>Made Tech prep: STAR stories<span class="kind">prep</span></div>
+          <div class="it"><span class="d">Tue 14:00</span><span class="big">Made Tech interview</span><span class="count">7 days</span></div>
+        </div>
+        <div class="card pnext">
+          <h3>Next step on each project</h3>
+          <div class="it"><span class="p"><span class="dot" style="background:var(--aw)"></span>AdventureWorks</span>AW 1.1 Write 5 questions<span class="go">&rsaquo;</span></div>
+          <div class="it"><span class="p"><span class="dot" style="background:var(--ms)"></span>Merseyside</span>MS 0.1 Run the setup script<span class="go">&rsaquo;</span></div>
+          <div class="it"><span class="p"><span class="dot" style="background:var(--kash)"></span>Kash Motors</span>Nestor taps Connect Stripe<span class="go">&rsaquo;</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="od"><span class="dot"></span>3 overdue still matter<span class="dot grey" style="margin-left:14px"></span>97 old routine blocks<a href="#">Review</a></div>
+  </main>
+</div>
+
+<!-- ============ 2. OVERDUE ============ -->
+<div class="label"><h2>2. Overdue, split in two</h2><span>The real ones get a decision. The old blocks go in one tap.</span></div>
+<div class="frame">
+  <nav class="rail" data-on="home" data-notes="live"></nav>
+  <main class="main">
+    <div class="greet"><h1>Overdue</h1><span class="sub">100 in total</span></div>
+    <div class="ovsplit">
+      <div>
+        <h3 style="font-size:14.5px;margin-bottom:10px">Still matters <span class="muted" style="font-weight:400">3</span></h3>
+        <div class="ovc">
+          <div class="tc" style="--c:#c8442f"><div class="tt">75 Hard: week 1 review with Claude</div><div class="mt"><span class="due">was Sun 22 Nov</span><span>75 Hard</span></div><div class="btns" style="margin-top:10px"><span class="btn p sm">Plan it</span><span class="btn sm">Done</span><span class="btn sm">Drop</span></div></div>
+          <div class="tc" style="--c:var(--kash)"><div class="tt">Social media content: Travinyx and Nestor</div><div class="mt"><span class="due">was Mon 16 Nov</span><span>Travinyx</span></div><div class="btns" style="margin-top:10px"><span class="btn p sm">Plan it</span><span class="btn sm">Done</span><span class="btn sm">Drop</span></div></div>
+          <div class="more">+ 1 more</div>
+        </div>
+      </div>
+      <div class="oldbox">
+        <div class="muted">Old blocks</div>
+        <div class="big">97</div>
+        <div style="color:var(--ink-2)">Routine blocks and gym sessions whose time has passed. They come round again anyway.</div>
+        <ul><li>91 routine blocks</li><li>6 past gym sessions</li></ul>
+        <div class="btns"><span class="btn p">Clear all 97</span><span class="btn">Look through them</span></div>
+        <div class="muted" style="margin-top:10px">They go to Completed, marked "cleared", so nothing is lost.</div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ============ 3. PROJECT PAGE ============ -->
+<div class="label"><h2>3. A project page, connected</h2><span>Tasks, notes, files and agent updates in one place, all linked.</span></div>
+<div class="frame">
+  <nav class="rail" data-on="work" data-notes="live"></nav>
+  <aside class="side" data-panel="projects" data-on="aw"></aside>
+  <main class="main">
+    <div class="chead">
+      <div class="av disp" style="background:var(--aw)">AW</div>
+      <div><h1 class="disp" style="font-size:22px">AdventureWorks ERP warehouse</h1><div class="muted">Practice warehouse on Microsoft's sample ERP (made-up company). Run as kanban.</div></div>
+      <span class="stage personal" style="margin-left:auto">Personal project</span>
+    </div>
+    <div class="stages">
+      <span class="stg done">0 Set up</span><span class="stg cur">1 Plan</span><span class="stg">2 Know the ERP</span><span class="stg">3 Warehouse</span><span class="stg">4 Copy data in</span><span class="stg">5 Live updates</span><span class="stg">6 Clean (dbt)</span><span class="stg">7 Reporting</span><span class="stg">8 History</span><span class="stg">9 Answers</span><span class="stg">10 Write-up</span>
+    </div>
+    <div class="pgrid">
+      <div class="kan">
+        <div class="kcol"><h4>To do <span>24</span></h4>
+          <div class="tc" style="--c:var(--aw)"><div class="tt">AW 1.2 Draw how the data moves</div></div>
+          <div class="tc" style="--c:var(--aw)"><div class="tt">AW 1.3 Write down your choices and why</div><div class="mt"><span>1 note</span></div></div>
+          <div class="tc" style="--c:var(--aw)"><div class="tt">AW 2.1 Click around the ERP</div></div>
+          <div class="more">+ 21 more, in stage order</div>
+        </div>
+        <div class="kcol doing"><h4>Doing <span>1</span></h4>
+          <div class="tc" style="--c:var(--aw)"><div class="tt">AW 1.1 Write 5 questions the business wants answered</div><div class="mt"><span>started today</span></div></div>
+          <div class="more">One at a time</div>
+        </div>
+        <div class="kcol"><h4>Done <span>2</span></h4>
+          <div class="tc" style="--c:var(--aw);opacity:.7"><div class="tt">AW 0.1 Run the read-only login script</div></div>
+          <div class="tc" style="--c:var(--aw);opacity:.7"><div class="tt">AW 0.2 Make a GitHub repo</div><div class="mt"><span>today</span></div></div>
+        </div>
+      </div>
+      <div class="col" style="gap:14px">
+        <div class="card">
+          <h3>Notes <span style="color:var(--accent)">+ note</span></h3>
+          <div class="nitem"><div class="k dec">Decision</div><p>Copy the data in through the ERP's API, not straight from its database. That's how ERP data reaches a warehouse at work.</p><div class="links"><span class="lk">AW 1.3</span><span class="lk">#portfolio</span></div></div>
+          <div class="nitem"><div class="k evid">Evidence</div><p>Adding up order totals after joining to the order lines counts each order more than once.</p><div class="links"><span class="lk">AW 7.2</span><span class="lk">AW 7.3</span></div></div>
+          <div class="nitem"><div class="k ag">Agent update <span class="r2" style="margin-left:4px">Round 2</span></div><p>Claude checked the ERP API: every table reachable, three need paging.</p><div class="links"><span class="lk">AW 2.3</span></div></div>
+        </div>
+        <div class="card res">
+          <h3>Files and links</h3>
+          <div class="it"><svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg>C:/dev/adventureworks-erp</div>
+          <div class="it"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18"/></svg>GitHub repo</div>
+          <div class="it"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7"/></svg>README</div>
+        </div>
+        <div class="card">
+          <h3>Connected to</h3>
+          <div class="links" style="display:flex;gap:6px;flex-wrap:wrap"><span class="lk">#portfolio</span><span class="lk">Merseyside crime</span><span class="lk">Job search: data roles</span></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<div class="note">
+  <div><b>Information first</b>Stages across the top show where the project is. The board shows what's next. Done is an action on a card, not a tick box.</div>
+  <div><b>Notes hang off the project</b>Decisions, evidence and files sit next to the tasks they belong to, each linked to tasks, tags and other projects.</div>
+  <div><b>Agents add notes, not more tasks</b>When agents arrive (round 2), their findings land here as notes on the right project, and the links let you trace why.</div>
+</div>
+
+<!-- ============ 4. NEW PROJECT ============ -->
+<div class="label"><h2>4. Making a project</h2><span>Who it's for is the first question.</span></div>
+<div class="frame">
+  <nav class="rail" data-on="work" data-notes="live"></nav>
+  <aside class="side" data-panel="projects" data-on="kash"></aside>
+  <main class="main"><div class="chead"><div class="av disp">KM</div><div><h1 class="disp" style="font-size:22px">Kash Motors</h1></div></div></main>
+  <div class="dim">
+    <div class="modal">
+      <h2 class="disp">New project</h2>
+      <div class="fld"><label>Name</label><div class="inp">Social media</div></div>
+      <div class="fld"><label>Who is it for?</label>
+        <div class="opts two">
+          <div class="opt on"><b>A client</b><span>Choose the client it belongs to</span></div>
+          <div class="opt"><b>Personal project</b><span>Your own, like AdventureWorks</span></div>
+        </div>
+        <div class="inp" style="margin-top:8px;display:flex;justify-content:space-between"><span>Kash Motors</span><span class="muted">change</span></div>
+      </div>
+      <div class="fld"><label>How will you run it?</label>
+        <div class="opts three">
+          <div class="opt on"><b>Kanban</b><span>To do, doing, done. Ongoing work.</span></div>
+          <div class="opt"><b>Stages</b><span>Steps in order, each needs the last.</span></div>
+          <div class="opt"><b>Simple list</b><span>A few to-dos, nothing more.</span></div>
+        </div>
+      </div>
+      <div class="btns" style="justify-content:flex-end;margin-top:20px"><span class="btn">Cancel</span><span class="btn p">Create project</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 5. CALENDAR ============ -->
+<div class="label"><h2>5. Calendar</h2><span>Same as v1. Priorities is also the same as v1.</span></div>
+<div class="frame" style="height:760px">
+  <nav class="rail" data-on="cal" data-notes="live"></nav>
+  <section class="cal">
+    <div class="calbar"><h2>November 2026</h2><span class="btn sm">Today</span><span style="color:var(--muted)">&lsaquo; &rsaquo;</span><div class="seg"><span>Day</span><span class="on">Week</span><span>Month</span></div></div>
+    <div class="heads" id="heads"></div>
+    <div class="body" id="calbody"></div>
+  </section>
+</div>
+
+<script src="mockup.js"></script>
+</body>
+</html>

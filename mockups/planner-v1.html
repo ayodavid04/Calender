@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planner v1</title>
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=switzer@400,500,600&display=swap">
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@500,600&display=swap">
+<link rel="stylesheet" href="mockup.css">
+</head>
+<body>
+
+<div class="page-head">
+  <h1>Planner v1</h1>
+  <p>A static picture, not the real app, using your actual Tuesday at 16:35. The agent cards are made up. Greyed icons and "Round 2" tags only show where later rounds go. Changed since the last one:</p>
+  <ul>
+    <li>Projects live in one place only: the briefcase. Home no longer has a sidebar, so clients and projects aren't listed twice.</li>
+    <li>Priorities gets its own icon on the left.</li>
+    <li>The Lists row is gone from the screen. Lists (Travinyx, Personal, Trading, Career, Follow-ups, 75 Hard) only colour your blocks and set which hours "Find a time" uses, so they move into Settings.</li>
+  </ul>
+</div>
+
+<!-- ============ 1. HOME ============ -->
+<div class="label"><h2>1. Home</h2><span>No sidebar. Now, the rest of today, and what's coming.</span></div>
+<div class="frame">
+  <nav class="rail" data-on="home"></nav>
+  <main class="main">
+    <div class="greet"><h1>Tuesday 24 November</h1><span class="sub">75 Hard, day 9 of 75</span></div>
+    <div class="grid">
+      <div class="col">
+        <div class="card now">
+          <h3>Now <span style="color:var(--accent);font-weight:600">16:30 to 17:15</span></h3>
+          <div class="t disp">Trading: gold notes, then 45 min</div>
+          <div class="meta">Trading</div>
+          <div class="bar"><i></i></div>
+          <div class="left"><span>Started 5 min ago</span><span>40 min left</span></div>
+          <div class="btns"><span class="btn p">Done</span><span class="btn">Not done, move it</span></div>
+        </div>
+        <div class="card">
+          <h3>Rest of today</h3>
+          <div class="earlier">Earlier: 5 blocks, show</div>
+          <div class="tl">
+            <div class="ti big" style="--c:#c8442f"><span class="tm">17:30</span><div class="tt">Gym C: chest and back</div><div class="sub">75 min, in 55 min</div></div>
+            <div class="ti small"><span class="tm">19:00</span><div class="tt">Dinner</div></div>
+            <div class="ti small"><span class="tm">20:00</span><div class="tt">Reading, 10 pages</div></div>
+            <div class="ti gap"><span class="tm">20:30</span><div class="tt">Free until 22:30</div></div>
+            <div class="ti small"><span class="tm">22:30</span><div class="tt">Night check</div></div>
+            <div class="ti small"><span class="tm">23:00</span><div class="tt">Phone out of the bedroom, bed by 23:30</div></div>
+          </div>
+        </div>
+        <div class="card pnext">
+          <h3>Next step on each project</h3>
+          <div class="it"><span class="p"><span class="dot" style="background:var(--aw)"></span>AdventureWorks</span>AW 1.1 Write 5 questions the business wants answered<span class="go">&rsaquo;</span></div>
+          <div class="it"><span class="p"><span class="dot" style="background:var(--ms)"></span>Merseyside</span>MS 0.1 Run the setup script<span class="go">&rsaquo;</span></div>
+          <div class="it"><span class="p"><span class="dot" style="background:var(--kash)"></span>Kash Motors</span>Get Nestor to tap Connect Stripe<span class="go">&rsaquo;</span></div>
+        </div>
+      </div>
+      <div class="col">
+        <div class="card gapcard">
+          <h3>You've got a gap <span style="color:var(--accent);font-weight:600">20:30 to 22:30</span></h3>
+          <div class="q">25 minutes on MS 0.1, Run the setup script?</div>
+          <div class="why">It was on today and didn't get done. Even part of it counts.</div>
+          <div class="btns"><span class="btn p">Start 25 min</span><span class="btn">Something else</span><span class="btn">Not tonight</span></div>
+        </div>
+        <div class="card wait">
+          <h3>Waiting on you <span class="r2">Round 2</span></h3>
+          <div class="it"><span class="who"><svg viewBox="0 0 24 24"><path d="M4 7h16v13H4z"/><path d="M9 7V4h6v3"/></svg></span><div class="what"><b>Job list for tomorrow</b><div>6 jobs, CVs fitted. From job-list</div></div><span class="btn sm">Open</span></div>
+          <div class="it"><span class="who"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg></span><div class="what"><b>Wednesday's 3 posts</b><div>Captions and cards ready. From post-batch</div></div><span class="btn sm">Review</span></div>
+        </div>
+        <div class="card week">
+          <h3>Coming up</h3>
+          <div class="it"><span class="d">Wed 10:00</span>SC clearance answer to Dillon</div>
+          <div class="it"><span class="d">Mon 17:00</span>Made Tech prep: STAR stories out loud</div>
+          <div class="it"><span class="d">Tue 14:00</span><span class="big">Made Tech interview</span><span class="count">7 days</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="od"><span class="dot"></span>100 overdue, mostly old routine blocks<a href="#">Sort them in 2 minutes</a></div>
+  </main>
+</div>
+
+<!-- ============ 2. CALENDAR ============ -->
+<div class="label"><h2>2. Calendar</h2><span>Today's column lit, this hour lit more, a red line at the exact time, the free gap dashed.</span></div>
+<div class="frame" style="height:760px">
+  <nav class="rail" data-on="cal"></nav>
+  <section class="cal">
+    <div class="calbar"><h2>November 2026</h2><span class="btn sm">Today</span><span style="color:var(--muted)">&lsaquo; &rsaquo;</span><div class="seg"><span>Day</span><span class="on">Week</span><span>Month</span></div></div>
+    <div class="heads" id="heads"></div>
+    <div class="body" id="calbody"></div>
+  </section>
+</div>
+
+<!-- ============ 3. PRIORITIES ============ -->
+<div class="label"><h2>3. Priorities</h2><span>Its own icon now. Cards you drag between boxes, no tick boxes.</span></div>
+<div class="frame">
+  <nav class="rail" data-on="pri"></nav>
+  <main class="main">
+    <div class="greet"><h1>Priorities</h1><span class="sub">Drag a card to another box. Tap Done and it slides away.</span></div>
+    <div class="pri">
+      <div class="quad q1"><h3>Do now <span>urgent and important</span></h3><div class="cards">
+        <div class="tc" style="--c:var(--career)"><div class="tt">SC clearance answer to Dillon</div><div class="mt"><span class="due">Wed 10:00</span><span>15 min</span><span>Career</span></div></div>
+        <div class="tc hover" style="--c:var(--kash)"><div class="acts"><span>Done</span><span class="g">Plan</span></div><div class="tt" style="padding-right:84px">Agreement signed, deposit paid</div><div class="mt"><span>Kash Motors</span></div></div>
+        <div class="tc" style="--c:var(--kash)"><div class="tt">Get Nestor to tap Connect Stripe in his office</div><div class="mt"><span>5 min</span><span>Kash Motors</span></div></div>
+      </div></div>
+      <div class="quad q2"><h3>Plan it <span>important, not urgent</span></h3><div class="cards">
+        <div class="tc" style="--c:var(--career)"><div class="tt">Made Tech prep: STAR stories out loud</div><div class="mt"><span>Mon 17:00</span><span>90 min</span></div></div>
+        <div class="tc" style="--c:var(--ms)"><div class="tt">MS 1.1 Write down your choices and why</div><div class="mt"><span>Merseyside</span></div></div>
+        <div class="tc" style="--c:var(--aw)"><div class="tt">AW 1.1 Write 5 questions the business wants answered</div><div class="mt"><span>AdventureWorks</span></div></div>
+        <div class="tc" style="--c:var(--kash)"><div class="tt">Claim his Google listing</div><div class="mt"><span>Kash Motors</span></div></div>
+      </div></div>
+      <div class="quad q3"><h3>Quick, or hand to an agent <span>urgent, not important</span></h3><div class="cards">
+        <div class="tc" style="--c:var(--kash)"><div class="tt">Get his opening hours, booking terms, prices, deposits</div><div class="mt"><span>10 min</span><span>Kash Motors</span></div></div>
+        <div class="tc" style="--c:var(--ms)"><div class="tt">MS 0.2 Claude fills the two police systems</div><div class="mt"><span class="agent">Agent can do this</span><span>Merseyside</span></div></div>
+      </div></div>
+      <div class="quad q4"><h3>Later, or drop it <span>neither</span></h3><div class="cards">
+        <div class="tc" style="--c:var(--kash)"><div class="tt">Multi-job booking live</div><div class="mt"><span>Kash Motors</span></div></div>
+        <div class="tc" style="--c:var(--kash)"><div class="tt">Shop goes live</div><div class="mt"><span>Kash Motors</span></div></div>
+      </div></div>
+    </div>
+  </main>
+</div>
+
+<!-- ============ 4. PROJECTS ============ -->
+<div class="label"><h2>4. Projects (the briefcase)</h2><span>The only place clients and projects are listed. Tapping Kash opens Kash's own page.</span></div>
+<div class="frame">
+  <nav class="rail" data-on="work"></nav>
+  <aside class="side" data-panel="projects" data-on="kash"></aside>
+  <main class="main">
+    <div class="chead">
+      <div class="av disp">KM</div>
+      <div><h1 class="disp" style="font-size:22px">Kash Motors</h1><div class="muted">Nestor. Unit 21, Clonmel. kashmotors.ie</div></div>
+      <span class="stage" style="margin-left:auto">Client, live</span>
+    </div>
+    <div class="projs">
+      <div class="card proj">
+        <h3 style="color:var(--ink);font-size:14px;font-weight:600">Website, office and booking <span class="muted">active</span></h3>
+        <div class="muted">Website, Office, Online booking, Card payments, Emails, Google and SEO, Marketing, Paperwork, Shop</div>
+        <div class="pb"><i style="width:59%"></i></div>
+        <div class="muted">20 of 34 to-dos done. Next: get Nestor to tap Connect Stripe in his office</div>
+      </div>
+      <div class="card proj">
+        <h3 style="color:var(--ink);font-size:14px;font-weight:600">Social media <span class="muted">new</span></h3>
+        <div class="muted">Post batches, Nestor's photos sorted by service, captions per platform</div>
+        <div class="pb"><i style="width:0%"></i></div>
+        <div class="muted">No to-dos yet</div>
+      </div>
+    </div>
+    <div class="facts">
+      <div class="card"><h3>Next with Nestor</h3><div>Wed 13:45, Nestor / Kash block</div></div>
+      <div class="card"><h3>Money</h3><div>What you charged, paid and owed, as it is now</div></div>
+      <div class="card"><h3>Notes</h3><div>Moved to Unit 21 on 14 Nov. Google listing still shows the old address.</div></div>
+    </div>
+  </main>
+</div>
+<div class="note">
+  <div><b>One place for projects</b>The briefcase opens this panel: Clients (Kash folds open to its projects), then Personal projects, then Tags. Nothing else lists them.</div>
+  <div><b>Personal, not "No client"</b>AdventureWorks and Merseyside sit under Personal projects everywhere, including when you make a new project.</div>
+  <div><b>Lists move to Settings</b>They still colour your blocks and set the hours "Find a time" uses. You just don't have to look at them.</div>
+</div>
+
+<script src="mockup.js"></script>
+</body>
+</html>
