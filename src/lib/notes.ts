@@ -16,7 +16,7 @@ export * from "./notesCore";
 
 const KEY = "planner:notes:v1";
 const COLUMNS =
-  "id, space_id, project_id, part_id, task_id, author, kind, title, body, tidy, feeling, day, images, created_at, updated_at, deleted_at";
+  "id, space_id, section_id, project_id, part_id, task_id, author, kind, title, body, tidy, feeling, day, images, created_at, updated_at, deleted_at";
 
 export type NotesStatus = "local" | "loading" | "ready" | "offline";
 
@@ -238,6 +238,7 @@ export function addNote(draft: NoteDraft): Note {
   const note: Note = {
     id: uuid(),
     space_id: null,
+    section_id: null,
     project_id: null,
     part_id: null,
     task_id: null,

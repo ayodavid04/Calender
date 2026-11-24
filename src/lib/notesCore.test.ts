@@ -4,6 +4,7 @@ import { byDay, filterNotes, mergeNotes, noteMarkdown, slug, type Note } from ".
 const note = (id: string, patch: Partial<Note> = {}): Note => ({
   id,
   space_id: "career",
+  section_id: null,
   project_id: null,
   part_id: null,
   task_id: null,
@@ -49,6 +50,18 @@ describe("notes", () => {
     expect(filterNotes(notes, { types: ["session", "decision"] }).map((n) => n.id)).toEqual(["s1", "d1"]);
     expect(filterNotes(notes, { author: "agents" }).map((n) => n.id)).toEqual(["c1"]);
     expect(filterNotes(notes, { withPictures: true }).map((n) => n.id)).toEqual(["e1"]);
+  });
+
+  it("filters a space down to a section and the sections inside it", () => {
+    const notes = [
+      note("top", { space_id: "trading" }),
+      note("gold", { space_id: "trading", section_id: "gold" }),
+      note("mine", { space_id: "trading", section_id: "mine" }),
+      note("fx", { space_id: "trading", section_id: "fx" }),
+    ];
+    expect(filterNotes(notes, { space: "trading" }).map((n) => n.id)).toEqual(["top", "gold", "mine", "fx"]);
+    expect(filterNotes(notes, { space: "trading", sections: ["gold", "mine"] }).map((n) => n.id)).toEqual(["gold", "mine"]);
+    expect(filterNotes(notes, { space: "trading", sections: ["mine"] }).map((n) => n.id)).toEqual(["mine"]);
   });
 
   it("groups a feed into Today, Yesterday and dates, newest first", () => {

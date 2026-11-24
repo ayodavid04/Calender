@@ -4,8 +4,9 @@
 //   npx -y tsx C:/dev/planner/scripts/notes.mts sync --watch    the same, then keep checking once a minute
 //   npx -y tsx C:/dev/planner/scripts/notes.mts todo            David's notes that have no write-up yet (JSON)
 //   npx -y tsx C:/dev/planner/scripts/notes.mts tidy --file x.json    save write-ups: [{ "id": "...", "tidy": "..." }]
-//   npx -y tsx C:/dev/planner/scripts/notes.mts read [--project AdventureWorks] [--space Career] [--days 7]
-//   npx -y tsx C:/dev/planner/scripts/notes.mts add --space Career [--project X] [--part X] [--kind agent] --text "..."
+//   npx -y tsx C:/dev/planner/scripts/notes.mts read [--project AdventureWorks] [--space Career [--section X]] [--days 7]
+//   npx -y tsx C:/dev/planner/scripts/notes.mts add --space Career [--section X] [--project X] [--part X] [--kind agent] --text "..."
+//                                                    (--section is a section of the space, e.g. --space Trading --section "Claude's calls")
 //                                                    (or --file note.txt for the words)
 //
 // Agents only ever fill `tidy` on David's notes, and write notes of their own with author "claude".
@@ -16,6 +17,7 @@ import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { NOTE_TYPE_NAMES, noteMarkdown, slug, type Note, type NoteType } from "../src/lib/notesCore";
+import { sectionPath, withInside } from "../src/lib/spaces";
 import type { List, Project, Task } from "../src/lib/types";
 
 const require = createRequire("C:/dev/planner/package.json");
@@ -29,7 +31,7 @@ const env = Object.fromEntries(
 );
 const db = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
 
-const COLUMNS = "id, space_id, project_id, part_id, task_id, author, kind, title, body, tidy, feeling, day, images, created_at, updated_at, deleted_at";
+const COLUMNS = "id, space_id, section_id, project_id, part_id, task_id, author, kind, title, body, tidy, feeling, day, images, created_at, updated_at, deleted_at";
 const CACHE_DIR = `${root}/.notes-sync`;
 const CACHE = `${CACHE_DIR}/cache.json`;
 
@@ -62,16 +64,21 @@ async function myId(): Promise<string> {
 // ---------- every note, kept in a cache on this laptop so each check only asks for what changed ----------
 
 interface Cache {
+  /** Bumped when the columns change, so an old cache is pulled again from scratch. */
+  v?: number;
   pulledAt: string | null;
   notes: Note[];
 }
+const CACHE_VERSION = 2; // 2: notes have section_id
 
 function loadCache(): Cache {
   try {
-    return JSON.parse(readFileSync(CACHE, "utf8")) as Cache;
+    const c = JSON.parse(readFileSync(CACHE, "utf8")) as Cache;
+    if (c.v === CACHE_VERSION) return c;
   } catch {
-    return { pulledAt: null, notes: [] };
+    // no cache yet
   }
+  return { v: CACHE_VERSION, pulledAt: null, notes: [] };
 }
 
 /** Pull what changed. Returns the cache and the notes that changed this time. */
@@ -264,6 +271,14 @@ const find = <T extends { id: string }>(items: T[], text: string | undefined, na
   return hit;
 };
 
+/** --section "My calls" (or "Gold"): a section of the space given with --space. */
+function sectionFlag(space: List | undefined) {
+  const text = flag("section");
+  if (!text) return undefined;
+  if (!space) throw new Error("--section needs --space, e.g. --space Trading --section \"Claude's calls\"");
+  return find(space.sections ?? [], text, (x) => x.name, `section of ${space.name}`);
+}
+
 async function todo() {
   const { cache } = await pull();
   const { lists, projects, tasks } = await plannerParts(true);
@@ -275,6 +290,7 @@ async function todo() {
       written: new Date(n.created_at).toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }),
       kind: NOTE_TYPE_NAMES[n.kind],
       space: lists.find((l) => l.id === n.space_id)?.name ?? null,
+      section: lists.find((l) => l.id === n.space_id)?.sections?.find((x) => x.id === n.section_id)?.name ?? null,
       project: project?.name ?? null,
       part: project?.features.find((f) => f.id === n.part_id)?.title ?? null,
       task: tasks.find((t) => t.id === n.task_id)?.title ?? null,
@@ -305,17 +321,26 @@ async function read() {
   const { lists, projects, tasks } = await plannerParts(true);
   const project = find(projects, flag("project"), (p) => p.name, "project");
   const space = find(lists, flag("space"), (l) => l.name, "space");
+  const section = sectionFlag(space);
+  const inside = section ? withInside(space, section.id) : null;
   const days = Number(flag("days") ?? 14);
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
   const taskMap = new Map(tasks.map((t) => [t.id, t]));
   const shown = live(cache.notes).filter(
-    (n) => n.created_at >= since && (!project || n.project_id === project.id) && (!space || n.space_id === space.id),
+    (n) =>
+      n.created_at >= since &&
+      (!project || n.project_id === project.id) &&
+      (!space || n.space_id === space.id) &&
+      (!inside || (!!n.section_id && inside.includes(n.section_id))),
   );
-  console.log(`# Notes${project ? ` on ${project.name}` : ""}${space ? ` in ${space.name}` : ""}, last ${days} days (${shown.length})\n`);
+  const where = space ? ` in ${[space.name, ...sectionPath(space, section?.id).map((x) => x.name)].join(" > ")}` : "";
+  console.log(`# Notes${project ? ` on ${project.name}` : ""}${where}, last ${days} days (${shown.length})\n`);
   for (const n of shown) {
     const p = projects.find((x) => x.id === n.project_id);
     console.log(noteMarkdown(n, { partTitle: p?.features.find((f) => f.id === n.part_id)?.title, taskTitle: n.task_id ? taskMap.get(n.task_id)?.title : undefined }));
-    console.log(`(${[lists.find((l) => l.id === n.space_id)?.name, p?.name].filter(Boolean).join(", ") || "journal"})\n`);
+    const l = lists.find((x) => x.id === n.space_id);
+    const at = l ? [l.name, ...sectionPath(l, n.section_id).map((x) => x.name)].join(" > ") : null;
+    console.log(`(${[at, p?.name].filter(Boolean).join(", ") || "journal"})\n`);
   }
 }
 
@@ -326,6 +351,7 @@ async function add() {
   const project = find(projects, flag("project"), (p) => p.name, "project");
   const part = project ? find(project.features, flag("part"), (f) => f.title, "part") : undefined;
   const space = find(lists, flag("space"), (l) => l.name, "space") ?? lists.find((l) => l.id === project?.listId);
+  const section = sectionFlag(space);
   const kind = (flag("kind") ?? "agent") as NoteType;
   if (!(kind in NOTE_TYPE_NAMES)) throw new Error(`--kind is one of ${Object.keys(NOTE_TYPE_NAMES).join(", ")}`);
   const now = new Date().toISOString();
@@ -333,6 +359,7 @@ async function add() {
     id: randomUUID(),
     user_id: await myId(),
     space_id: space?.id ?? null,
+    section_id: section?.id ?? null,
     project_id: project?.id ?? null,
     part_id: part?.id ?? null,
     task_id: null,
@@ -348,12 +375,12 @@ async function add() {
   };
   const { error } = await db.from("notes").insert(row);
   if (error) throw error;
-  console.log(`Added to ${[space?.name, project?.name, part?.title].filter(Boolean).join(" / ") || "the journal"}.`);
+  console.log(`Added to ${[space?.name, ...sectionPath(space, section?.id).map((x) => x.name), project?.name, part?.title].filter(Boolean).join(" / ") || "the journal"}.`);
 }
 
 const run: Record<string, () => Promise<void>> = { sync: () => (has("watch") ? watch() : sync()), todo, tidy, read, add };
 if (!cmd || !run[cmd]) {
-  console.log("notes.mts sync [--watch] | todo | tidy --file x.json | read [--project X] [--space X] [--days N] | add --text ...");
+  console.log("notes.mts sync [--watch] | todo | tidy --file x.json | read [--project X] [--space X [--section X]] [--days N] | add --text ...");
   process.exit(1);
 }
 await run[cmd]();

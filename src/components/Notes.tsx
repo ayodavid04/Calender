@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useAppState } from "@/lib/store";
 import { fmtTime, hm } from "@/lib/dates";
 import { projectColor } from "@/lib/projects";
+import { findSection, sectionLabel, spacePlace } from "@/lib/spaces";
 import {
   FEELINGS,
   NOTE_TYPE_NAMES,
@@ -112,13 +113,30 @@ export function noteLinks(state: AppState, n: Note) {
 
 /* ---------- one note ---------- */
 
-export function NotePost({ note, compact = false, showSpace = false }: { note: Note; compact?: boolean; showSpace?: boolean }) {
+/** Long notes (imported calls, write-ups pasted in) show this many lines until opened. */
+const LONG_LINES = 9;
+
+export function NotePost({
+  note,
+  compact = false,
+  showSpace = false,
+  where = null,
+}: {
+  note: Note;
+  compact?: boolean;
+  showSpace?: boolean;
+  /** The section it sits in, when the feed shows more than one ("Gold › My calls"). */
+  where?: string | null;
+}) {
   const state = useAppState();
   const ui = useUI();
   const { project, part, task } = noteLinks(state, note);
   const space = showSpace && note.space_id ? state.lists.find((l) => l.id === note.space_id) : undefined;
+  const spaceSection = space ? sectionLabel(space, note.section_id) : null;
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(note.body);
+  const long = !compact && (note.body.split("\n").length > LONG_LINES || note.body.length > 900);
+  const [opened, setOpened] = useState(false);
   const time = fmtTime(hm(new Date(note.created_at)));
 
   return (
@@ -131,16 +149,20 @@ export function NotePost({ note, compact = false, showSpace = false }: { note: N
           <time className="text-[12px] text-muted">{time}</time>
           {note.feeling && <span className={`${pill} ${FEELING_TONE[note.feeling]}`}>{FEELINGS.find((f) => f.value === note.feeling)?.label}</span>}
           {space && (
-            <button onClick={() => ui.go(`list:${space.id}`)} className="flex items-center gap-1.5 text-[12px] text-muted hover:text-ink">
-              <span className="h-[7px] w-[7px] rounded-full" style={{ background: space.color }} />
-              {space.name}
+            <button onClick={() => ui.go(spacePlace(space.id, findSection(space, note.section_id)?.id))} className="flex min-w-0 items-center gap-1.5 text-[12px] text-muted hover:text-ink">
+              <span className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ background: space.color }} />
+              <span className="truncate">{spaceSection ? `${space.name} › ${spaceSection}` : space.name}</span>
             </button>
           )}
-          {note.author === "me" && !editing && (
+          {!space && where && <span className="truncate text-[12px] text-muted">{where}</span>}
+          {/* Only your own words can be edited. Any note can be deleted: it's your planner. */}
+          {!editing && (
             <span className="ml-auto flex gap-0.5 md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:focus-within:opacity-100">
-              <button onClick={() => setEditing(true)} className="rounded-[var(--radius-sm)] p-1 text-muted hover:bg-hover hover:text-ink" aria-label="Edit note">
-                <Icon name="edit" size={13} />
-              </button>
+              {note.author === "me" && (
+                <button onClick={() => setEditing(true)} className="rounded-[var(--radius-sm)] p-1 text-muted hover:bg-hover hover:text-ink" aria-label="Edit note">
+                  <Icon name="edit" size={13} />
+                </button>
+              )}
               <button
                 onClick={() => window.confirm("Delete this note? It goes from every device.") && deleteNote(note.id)}
                 className="rounded-[var(--radius-sm)] p-1 text-muted hover:bg-hover hover:text-danger"
@@ -182,7 +204,21 @@ export function NotePost({ note, compact = false, showSpace = false }: { note: N
             {note.body && <p className="mt-0.5 whitespace-pre-wrap text-[13px] leading-relaxed text-ink-2">{note.body}</p>}
           </div>
         ) : (
-          note.body && <p className={`mt-1 whitespace-pre-wrap break-words ${compact ? "text-[13px] leading-[19px]" : "text-[14px] leading-[21px]"}`}>{note.body}</p>
+          note.body && (
+            <>
+              <p
+                className={`mt-1 whitespace-pre-wrap break-words ${compact ? "text-[13px] leading-[19px]" : "text-[14px] leading-[21px]"}`}
+                style={long && !opened ? { display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: LONG_LINES, overflow: "hidden" } : undefined}
+              >
+                {note.body}
+              </p>
+              {long && (
+                <button onClick={() => setOpened((o) => !o)} className="mt-1 text-[12.5px] font-medium text-accent hover:underline">
+                  {opened ? "Show less" : "Show all"}
+                </button>
+              )}
+            </>
+          )
         )}
 
         {note.images.length > 0 && (
@@ -216,7 +252,20 @@ export function NotePost({ note, compact = false, showSpace = false }: { note: N
 
 /* ---------- a feed ---------- */
 
-export function NoteFeed({ notes, empty, compact = false, showSpace = false }: { notes: Note[]; empty: React.ReactNode; compact?: boolean; showSpace?: boolean }) {
+export function NoteFeed({
+  notes,
+  empty,
+  compact = false,
+  showSpace = false,
+  where,
+}: {
+  notes: Note[];
+  empty: React.ReactNode;
+  compact?: boolean;
+  showSpace?: boolean;
+  /** Which section each note sits in, for a space's feed. */
+  where?: (n: Note) => string | null;
+}) {
   if (!notes.length) return <div className="py-8 text-center text-[13.5px] text-muted">{empty}</div>;
   return (
     <div>
@@ -224,7 +273,7 @@ export function NoteFeed({ notes, empty, compact = false, showSpace = false }: {
         <section key={g.heading}>
           <h3 className="mb-0.5 mt-4 flex items-center gap-3 text-[12px] font-semibold text-muted after:h-px after:flex-1 after:bg-line first:mt-1">{g.heading}</h3>
           {g.notes.map((n) => (
-            <NotePost key={n.id} note={n} compact={compact} showSpace={showSpace} />
+            <NotePost key={n.id} note={n} compact={compact} showSpace={showSpace} where={where?.(n) ?? null} />
           ))}
         </section>
       ))}

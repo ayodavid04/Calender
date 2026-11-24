@@ -1,11 +1,11 @@
 "use client";
 
-import { useMemo } from "react";
 import { useAppState } from "@/lib/store";
 import { fmtDay, fmtTime, todayYmd } from "@/lib/dates";
 import { noteTarget } from "@/lib/home";
 import { filterNotes, useNotes, type NoteFilter } from "@/lib/notes";
 import { progress, projectColor, projectTasks, sortProjects } from "@/lib/projects";
+import { chipParent, childrenOf, findSection, sectionLabel, sectionPath, spacePlace, withInside } from "@/lib/spaces";
 import type { ViewId } from "@/lib/types";
 import { Icon } from "./Icon";
 import { NoteComposer, NoteFeed } from "./Notes";
@@ -26,7 +26,7 @@ const TABS: { value: Tab; label: string; filter: Omit<NoteFilter, "space"> }[] =
  * A space: what a list became. A feed where you (and Claude, and later agents) write how sessions went,
  * decisions and evidence. The list's to-dos are still here, one tab across.
  */
-export function SpaceView({ listId, onMenu, onPick }: { listId: string; onMenu: () => void; onPick: (v: ViewId) => void }) {
+export function SpaceView({ listId, sectionId = null, onMenu, onPick }: { listId: string; sectionId?: string | null; onMenu: () => void; onPick: (v: ViewId) => void }) {
   const state = useAppState();
   const ui = useUI();
   const now = useNow();
@@ -34,9 +34,16 @@ export function SpaceView({ listId, onMenu, onPick }: { listId: string; onMenu: 
   const { notes, waiting, status } = useNotes();
   const [tab, setTab] = usePref<Tab>(`spaceTab`, "all");
   const list = state.lists.find((l) => l.id === listId);
+  // A section that's been removed falls back to the whole space.
+  const section = findSection(list, sectionId)?.id ?? null;
+  const path = sectionPath(list, section);
+  const chipsFrom = chipParent(list, section);
+  const chips = childrenOf(list, chipsFrom);
+  const name = path.length ? path[path.length - 1].name : list?.name ?? "";
 
-  const mine = useMemo(() => filterNotes(notes, { space: listId }), [notes, listId]);
-  const shown = useMemo(() => (tab === "todos" ? [] : filterNotes(mine, TABS.find((t) => t.value === tab)!.filter)), [mine, tab]);
+  // The space's notes, or a section's and the sections inside it. The React compiler memoizes this.
+  const mine = filterNotes(notes, { space: listId, sections: section ? withInside(list, section) : undefined });
+  const shown = tab === "todos" ? [] : filterNotes(mine, TABS.find((t) => t.value === tab)!.filter);
   const todoCount = state.tasks.filter((t) => t.listId === listId && t.status === "todo" && !t.routineId).length;
   // Only offer to link the block on now when it belongs to this space.
   const onNow = noteTarget(state, now);
@@ -48,7 +55,7 @@ export function SpaceView({ listId, onMenu, onPick }: { listId: string; onMenu: 
     .sort((a, b) => ((a.day ?? "") + (a.time ?? "") < (b.day ?? "") + (b.time ?? "") ? -1 : 1))
     .slice(0, 3);
   // What the notes here talk about most: the tasks and parts they're linked to.
-  const talked = useMemo(() => {
+  const talked = (() => {
     const counts = new Map<string, { label: string; n: number; go: () => void }>();
     for (const n of mine) {
       const task = n.task_id ? state.tasks.find((t) => t.id === n.task_id) : undefined;
@@ -61,7 +68,7 @@ export function SpaceView({ listId, onMenu, onPick }: { listId: string; onMenu: 
       counts.set(key, { label, n: (counts.get(key)?.n ?? 0) + 1, go });
     }
     return [...counts.values()].sort((a, b) => b.n - a.n).slice(0, 5);
-  }, [mine, state, ui]);
+  })();
 
   if (!list) return null;
 
@@ -69,9 +76,21 @@ export function SpaceView({ listId, onMenu, onPick }: { listId: string; onMenu: 
     <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="border-b border-line px-4 pt-[max(0.9rem,env(safe-area-inset-top))] md:px-8 md:pt-6">
+          {path.length > 0 && (
+            <nav className="mb-1.5 flex min-w-0 items-center gap-1 text-[12.5px] text-muted" aria-label="Where you are">
+              {[{ id: null as string | null, name: list.name }, ...path.slice(0, -1)].map((p) => (
+                <span key={p.id ?? "top"} className="flex min-w-0 items-center gap-1">
+                  <button onClick={() => ui.go(spacePlace(listId, p.id))} className="truncate hover:text-ink">
+                    {p.name}
+                  </button>
+                  <span aria-hidden>›</span>
+                </span>
+              ))}
+            </nav>
+          )}
           <div className="flex items-center gap-2.5">
             <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: list.color }} />
-            <h1 className="font-display min-w-0 flex-1 truncate text-[22px] font-semibold leading-none md:text-[24px]">{list.name}</h1>
+            <h1 className="font-display min-w-0 flex-1 truncate text-[22px] font-semibold leading-none md:text-[24px]">{name}</h1>
             <button onClick={() => ui.openList(list.id)} className="rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink" aria-label="Edit space">
               <Icon name="edit" size={16} />
             </button>
@@ -83,6 +102,26 @@ export function SpaceView({ listId, onMenu, onPick }: { listId: string; onMenu: 
             How sessions went, decisions and what you found. You and Claude write here, and later the agents.
             {waiting > 0 && status !== "local" && <span className="ml-2 font-medium text-warn">{waiting} waiting to upload</span>}
           </p>
+          {chips.length > 0 && (
+            <div className="thin-scroll -mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-0.5" role="group" aria-label="Sections">
+              {[{ id: chipsFrom, name: chipsFrom ? `All of ${findSection(list, chipsFrom)!.name}` : "All", inside: 0 }, ...chips.map((c) => ({ id: c.id as string | null, name: c.name, inside: childrenOf(list, c.id).length }))].map((c) => {
+                const on = c.id === section;
+                return (
+                  <button
+                    key={c.id ?? "all"}
+                    onClick={() => ui.go(spacePlace(listId, c.id))}
+                    aria-pressed={on}
+                    className={`flex shrink-0 items-center gap-1 rounded-full border px-3 py-[4px] text-[12.5px] transition-colors ${
+                      on ? "border-accent bg-accent-soft font-medium text-accent" : "border-line-strong text-ink-2 hover:bg-hover hover:text-ink"
+                    }`}
+                  >
+                    {c.name}
+                    {c.inside > 0 && <Icon name="right" size={11} className="text-muted" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <nav className="thin-scroll -mb-px mt-3 flex gap-5 overflow-x-auto">
             {[...TABS.map((t) => ({ value: t.value, label: t.label })), { value: "todos" as Tab, label: `To-dos${todoCount ? ` ${todoCount}` : ""}` }].map((t) => (
               <button
@@ -108,10 +147,11 @@ export function SpaceView({ listId, onMenu, onPick }: { listId: string; onMenu: 
                 ) : (
                   <NoteFeed
                     notes={shown}
+                    where={(n) => sectionLabel(list, n.section_id, section)}
                     empty={
                       tab === "all" ? (
                         <>
-                          Nothing written in {list.name} yet.
+                          Nothing written in {name} yet.
                           <br />
                           After a session, say how it went in the box below.
                         </>
@@ -125,9 +165,9 @@ export function SpaceView({ listId, onMenu, onPick }: { listId: string; onMenu: 
             </div>
             <div className="px-3 pb-[calc(4.75rem+env(safe-area-inset-bottom))] pt-1 md:px-8 md:pb-5">
               <NoteComposer
-                key={listId}
+                key={`${listId}/${section ?? ""}`}
                 className="mx-auto max-w-[820px]"
-                defaults={{ space_id: listId }}
+                defaults={{ space_id: listId, section_id: section }}
                 linkTask={target}
                 types={tab === "decision" ? ["decision", "session", "note", "evidence"] : tab === "evidence" ? ["evidence", "session", "note", "decision"] : undefined}
               />

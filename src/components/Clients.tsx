@@ -5,6 +5,7 @@ import { deleteClient, saveClient, useAppState } from "@/lib/store";
 import { todayYmd } from "@/lib/dates";
 import { priorityBoxes } from "@/lib/home";
 import { STAGE_NAMES, projectColor, projectTasks, sortProjects } from "@/lib/projects";
+import { childrenOf, spacePlace } from "@/lib/spaces";
 import { countFor } from "@/lib/views";
 import type { Client, ClientStage, Project } from "@/lib/types";
 import { Field, Segmented, Sheet, ghostButton, inputClass, primaryButton } from "./Sheet";
@@ -14,8 +15,9 @@ import { SyncLine, type Place } from "./Sidebar";
 import { usePref, useUI } from "./ui";
 
 /**
- * The one sidebar: Home, Calendar, Priorities and Journal, then Projects (clients fold open to their projects,
- * projects fold open to their parts), then Spaces (what lists became). Desktop sidebar and the phone menu.
+ * The one sidebar: Home, Calendar, Priorities and Journal, then Clients (each folds open to its projects),
+ * Personal projects (projects fold open to their parts), then Spaces (what lists became, folding open to their
+ * sections). Desktop sidebar and the phone menu.
  */
 export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place) => void }) {
   const state = useAppState();
@@ -29,6 +31,9 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
   // Folded-shut clients, and projects opened to show their parts, are remembered on this device.
   const [shut, setShut] = usePref<string[]>("crmShut", []);
   const [partsOpen, setPartsOpen] = usePref<string[]>("partsOpen", []);
+  // Spaces and sections folded shut. Like clients, they start open so the sections are in view.
+  const [spacesShut, setSpacesShut] = usePref<string[]>("spacesShut", []);
+  const [sectionsShut, setSectionsShut] = usePref<string[]>("sectionsShut", []);
   const toggle = (ids: string[], set: (v: string[]) => void, id: string) => set(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
 
   const row = (place: Place, text: React.ReactNode, lead: React.ReactNode, right?: React.ReactNode) => (
@@ -122,14 +127,12 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
 
       {heading(
         <button onClick={() => onPick("projects")} className="hover:text-ink">
-          Projects
+          Clients
         </button>,
-        <>
-          {addButton(() => ui.openClient(), "New client", "user")}
-          {addButton(() => ui.openProject(), "New project")}
-        </>,
+        addButton(() => ui.openClient(), "New client", "user"),
       )}
       <div className="space-y-px">
+        {clients.length === 0 && <p className="px-2.5 py-1 text-[12.5px] text-muted">No clients yet.</p>}
         {clients.map((c) => {
           const theirs = projects.filter((p) => p.clientId === c.id);
           const isOpen = !shut.includes(c.id);
@@ -148,18 +151,60 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
             </div>
           );
         })}
+      </div>
+
+      {heading(
+        <button onClick={() => onPick("projects")} className="hover:text-ink">
+          Personal projects
+        </button>,
+        addButton(() => ui.openProject(), "New personal project"),
+      )}
+      <div className="space-y-px">
+        {personal.length === 0 && <p className="px-2.5 py-1 text-[12.5px] text-muted">None yet.</p>}
         {personal.map(projectRow)}
-        {clients.length === 0 && personal.length === 0 && <p className="px-2.5 py-1 text-[12.5px] text-muted">No projects yet.</p>}
       </div>
 
       {heading("Spaces", addButton(() => ui.openList(), "New space"))}
       <div className="space-y-px">
-        {/* Each list is a space now: its notes feed, with its to-dos one tab across. Tags stay out of sight. */}
-        {lists.map((l) => (
-          <div key={l.id} className="flex pl-[20px]">
-            {row(`list:${l.id}`, l.name, listDot(l.color), count(countFor(`list:${l.id}`, state, today)))}
-          </div>
-        ))}
+        {/* Each list is a space now: its notes feed, with its to-dos one tab across. Tags stay out of sight.
+            A space with sections (Travinyx > Leads, Trading > Gold > Claude's calls) folds open to them. */}
+        {lists.map((l) => {
+          const top = childrenOf(l, null);
+          const isOpen = !spacesShut.includes(l.id);
+          return (
+            <div key={l.id}>
+              <div className="flex items-center">
+                {top.length > 0 ? fold(isOpen, () => toggle(spacesShut, setSpacesShut, l.id), l.name) : <span className="w-[20px] shrink-0" />}
+                {row(spacePlace(l.id), l.name, listDot(l.color), count(countFor(`list:${l.id}`, state, today)))}
+              </div>
+              {isOpen && top.length > 0 && (
+                <div className="ml-[30px] space-y-px border-l border-line pl-0.5">
+                  {top.map((sec) => {
+                    const inner = childrenOf(l, sec.id);
+                    const secOpen = !sectionsShut.includes(sec.id);
+                    return (
+                      <div key={sec.id}>
+                        <div className="flex items-center">
+                          {inner.length > 0 ? fold(secOpen, () => toggle(sectionsShut, setSectionsShut, sec.id), sec.name) : <span className="w-[20px] shrink-0" />}
+                          {row(spacePlace(l.id, sec.id), <span className="text-[13px]">{sec.name}</span>, <span className="h-[5px] w-[5px] rounded-full bg-line-strong" />)}
+                        </div>
+                        {secOpen && inner.length > 0 && (
+                          <div className="ml-[29px] space-y-px border-l border-line pl-0.5">
+                            {inner.map((c) => (
+                              <div key={c.id} className="flex">
+                                {row(spacePlace(l.id, c.id), <span className="text-[12.5px]">{c.name}</span>, <span className="h-[4px] w-[4px] rounded-full bg-line" />)}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       <div className="flex-1" />

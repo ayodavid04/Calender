@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useAppState } from "@/lib/store";
-import { todayYmd } from "@/lib/dates";
+import { fmtTime, todayYmd } from "@/lib/dates";
 import { blocksOn } from "@/lib/home";
 import { FEELINGS, filterNotes, useNotes, type Note } from "@/lib/notes";
 import type { AppState } from "@/lib/types";
@@ -19,7 +19,12 @@ export function daySummary(state: AppState, today: string, notes: Note[], now: n
   const missed = ended.filter((b) => b.task.status === "todo" && !b.task.routineId).map((b) => b.task.title);
   const sessions = notes.filter((n) => n.kind === "session" && n.created_at.slice(0, 10) === today);
   const feelings = [...new Set(sessions.map((n) => n.feeling).filter(Boolean))].map((f) => FEELINGS.find((x) => x.value === f)!.label.toLowerCase());
-  const parts = [blocks.length ? `${done} of ${blocks.length} blocks done.` : "Nothing was planned on the calendar today."];
+  // Counts what was ticked off in the app, so a block you did but didn't tick shows as not done.
+  const parts = [
+    blocks.length
+      ? `${blocks.length} block${blocks.length === 1 ? "" : "s"} on your calendar today, ${done} ticked off.`
+      : "Nothing was planned on the calendar today.",
+  ];
   if (missed.length) parts.push(`Not done: ${missed.slice(0, 3).join(", ")}${missed.length > 3 ? ` and ${missed.length - 3} more` : ""}.`);
   if (sessions.length) parts.push(`${sessions.length} session note${sessions.length === 1 ? "" : "s"}${feelings.length ? ` (${feelings.join(", ")})` : ""}.`);
   return parts.join(" ");
@@ -37,7 +42,7 @@ function Tonight({ autoFocus, onPosted }: { autoFocus?: boolean; onPosted?: () =
   return (
     <div>
       <div className="mb-3 rounded-[var(--radius-md)] bg-sunken px-3.5 py-2.5">
-        <p className="mb-0.5 text-[12px] text-muted">Today, from your blocks</p>
+        <p className="mb-0.5 text-[12px] text-muted">Today on your calendar</p>
         <p className="text-[13.5px] leading-relaxed">{daySummary(state, today, notes, now)}</p>
       </div>
       {entry ? (
@@ -52,6 +57,7 @@ function Tonight({ autoFocus, onPosted }: { autoFocus?: boolean; onPosted?: () =
 /** The journal: every night's entry and every session note, newest first. */
 export function JournalView({ onMenu }: { onMenu: () => void }) {
   const { notes } = useNotes();
+  const journalAt = useAppState().settings.journalAt ?? "22:30";
   const now = useNow();
   const evening = new Date(now).getHours() >= 18;
   const shown = useMemo(() => filterNotes(notes, { types: ["day", "session"], author: "me" }), [notes]);
@@ -72,7 +78,10 @@ export function JournalView({ onMenu }: { onMenu: () => void }) {
             How sessions went and how each day was, in your words. Claude writes them up underneath so the next agent gets it, feelings and all. Your words stay as you wrote them.
           </p>
           <section className="mb-6 rounded-[var(--radius-lg)] border border-line bg-surface p-4 md:p-5">
-            <h2 className="mb-3 text-[15px] font-semibold">{evening ? "Tonight" : "Today so far"}</h2>
+            <h2 className="text-[15px] font-semibold">{evening ? "Tonight" : "Today so far"}</h2>
+            <p className="mb-3 mt-0.5 text-[12.5px] text-muted">
+              Your end-of-day entry: how today went, in a few lines.{journalAt ? ` The planner asks for it at ${fmtTime(journalAt)}.` : ""}
+            </p>
             <Tonight />
           </section>
           <NoteFeed notes={shown} showSpace empty="Your session notes and nights show up here." />

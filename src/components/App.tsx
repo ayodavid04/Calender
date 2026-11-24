@@ -27,6 +27,7 @@ import { QuickAdd } from "./QuickAdd";
 import { Segmented, Sheet } from "./Sheet";
 import { Badge, isCrm, modeOf, type CrmPlace, type Place } from "./Sidebar";
 import { SpaceView } from "./Space";
+import { flatSections, parseSpacePlace } from "@/lib/spaces";
 import { JournalView, TonightSheet, dayEntry } from "./Journal";
 import { NoteComposer } from "./Notes";
 import { SearchBox } from "./Search";
@@ -165,7 +166,8 @@ function Planner() {
 
   // A deleted list, client or project can leave the saved place pointing at nothing.
   const gone = (p: Place) =>
-    (p.startsWith("list:") && !state.lists.some((l) => `list:${l.id}` === p)) ||
+    // "list:<id>" or "list:<id>/<section id>" (a section of a space).
+    (p.startsWith("list:") && !state.lists.some((l) => l.id === parseSpacePlace(p).listId)) ||
     (p.startsWith("client:") && !(state.clients ?? []).some((c) => `client:${c.id}` === p)) ||
     // "project:<id>" or "project:<id>/<part id>" (a part picked in the sidebar).
     (p.startsWith("project:") && !(state.projects ?? []).some((x) => x.id === p.slice(8).split("/")[0]));
@@ -253,7 +255,8 @@ function Planner() {
             <span className="flex-1" />
             <button
               onClick={() => {
-                setNoteSpace(noteTask?.listId ?? (safePlace.startsWith("list:") ? safePlace.slice(5) : null));
+                // In a space (or a section of one), the note goes there. Otherwise the space of the block on now.
+                setNoteSpace(safePlace.startsWith("list:") ? safePlace.slice(5) : noteTask?.listId ?? null);
                 setModal({ type: "note" });
               }}
               className="flex h-9 items-center gap-2 rounded-[10px] border border-line-strong bg-surface px-3.5 text-[13.5px] font-medium hover:bg-hover"
@@ -306,7 +309,7 @@ function Planner() {
           ) : safePlace === "journal" ? (
             <JournalView onMenu={() => setDrawer(true)} />
           ) : safePlace.startsWith("list:") ? (
-            <SpaceView key={safePlace} listId={safePlace.slice(5)} onMenu={() => setDrawer(true)} onPick={pick} />
+            <SpaceView key={safePlace} {...parseSpacePlace(safePlace)} onMenu={() => setDrawer(true)} onPick={pick} />
           ) : (
             <TaskList key={safePlace} view={safePlace as ViewId} onMenu={() => setDrawer(true)} onPick={pick} />
           )}
@@ -387,12 +390,24 @@ function Planner() {
                 className="rounded-[var(--radius-sm)] border border-line-strong bg-surface px-2 py-1 text-[13px] text-ink"
               >
                 <option value="">None (journal only)</option>
-                {[...state.lists].sort((a, b) => a.order - b.order).map((l) => (
-                  <option key={l.id} value={l.id}>{l.name}</option>
-                ))}
+                {[...state.lists].sort((a, b) => a.order - b.order).flatMap((l) => [
+                  <option key={l.id} value={l.id}>{l.name}</option>,
+                  ...flatSections(l.sections ?? []).map(({ section, depth }) => (
+                    <option key={section.id} value={`${l.id}/${section.id}`}>
+                      {"   ".repeat(depth + 1)}
+                      {section.name}
+                    </option>
+                  )),
+                ])}
               </select>
             </label>
-            <NoteComposer key={noteSpace ?? "none"} autoFocus defaults={{ space_id: noteSpace }} linkTask={noteTask} onPosted={close} />
+            <NoteComposer
+              key={noteSpace ?? "none"}
+              autoFocus
+              defaults={{ space_id: noteSpace?.split("/")[0] ?? null, section_id: noteSpace?.split("/")[1] ?? null }}
+              linkTask={noteTask}
+              onPosted={close}
+            />
           </Sheet>
         )}
         {modal?.type === "quick" && (

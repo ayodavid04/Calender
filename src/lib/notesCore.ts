@@ -20,6 +20,8 @@ export interface Note {
   id: string;
   /** The space (a list id) it belongs to. */
   space_id: string | null;
+  /** The section inside the space (Leads, Gold...). Empty = the space itself. */
+  section_id: string | null;
   project_id: string | null;
   /** The project's part (Feature id). */
   part_id: string | null;
@@ -74,6 +76,8 @@ export function mergeNotes(local: Note[], incoming: Note[], pending: Set<string>
 
 export interface NoteFilter {
   space?: string;
+  /** Any of these sections (a section and the ones inside it). */
+  sections?: string[];
   project?: string;
   part?: string | null;
   types?: NoteType[];
@@ -86,6 +90,7 @@ export function filterNotes(notes: Note[], f: NoteFilter): Note[] {
   return notes.filter(
     (n) =>
       (!f.space || n.space_id === f.space) &&
+      (!f.sections || (!!n.section_id && f.sections.includes(n.section_id))) &&
       (!f.project || n.project_id === f.project) &&
       (f.part === undefined || n.part_id === f.part) &&
       (!f.types || f.types.includes(n.kind)) &&

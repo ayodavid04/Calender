@@ -96,6 +96,15 @@ export interface List {
   order: number;
   /** When tasks in this list may be moved to. null = the normal working hours. */
   hours?: Hours | null;
+  /** Channels inside the space (a list is a space now), e.g. Leads, Content, Websites. Two levels at most. */
+  sections?: Section[];
+}
+
+/** A channel inside a space. With a parent it sits inside that section, e.g. Trading > Gold > Claude's calls. */
+export interface Section {
+  id: string;
+  name: string;
+  parentId?: string | null;
 }
 
 export interface Settings {

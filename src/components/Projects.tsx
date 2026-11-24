@@ -94,9 +94,13 @@ export function ProjectsHome({ onMenu }: { onMenu: () => void }) {
   const clients = useMemo(() => new Map((state.clients ?? []).map((c) => [c.id, c])), [state.clients]);
   const projects = sortProjects(state.projects ?? []);
   const [showDone, setShowDone] = usePref("showDoneProjects", false);
-  const groups = (["active", "planning", "paused", "done"] as ProjectStatus[])
-    .map((status) => ({ status, projects: projects.filter((p) => p.status === status) }))
-    .filter((g) => g.projects.length);
+  // Like the sidebar: client work, then your own projects, then finished ones folded away.
+  const forClient = (p: Project) => !!p.clientId && clients.has(p.clientId);
+  const groups = [
+    { key: "clients", title: "Clients", projects: projects.filter((p) => p.status !== "done" && forClient(p)) },
+    { key: "personal", title: "Personal projects", projects: projects.filter((p) => p.status !== "done" && !forClient(p)) },
+    { key: "done", title: STATUS_NAMES.done, projects: projects.filter((p) => p.status === "done") },
+  ].filter((g) => g.projects.length);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -118,16 +122,16 @@ export function ProjectsHome({ onMenu }: { onMenu: () => void }) {
             </div>
           )}
           {groups.map((g) => {
-            const folded = g.status === "done" && !showDone;
+            const folded = g.key === "done" && !showDone;
             return (
-              <section key={g.status} className="mb-7">
+              <section key={g.key} className="mb-7">
                 <button
-                  onClick={() => g.status === "done" && setShowDone(!showDone)}
+                  onClick={() => g.key === "done" && setShowDone(!showDone)}
                   className="mb-2 flex items-center gap-1.5 py-1 text-left"
-                  aria-expanded={g.status === "done" ? !folded : undefined}
+                  aria-expanded={g.key === "done" ? !folded : undefined}
                 >
-                  {g.status === "done" && <Icon name={folded ? "right" : "down"} size={13} className="text-muted" />}
-                  <span className="text-[13px] font-semibold text-ink">{STATUS_NAMES[g.status]}</span>
+                  {g.key === "done" && <Icon name={folded ? "right" : "down"} size={13} className="text-muted" />}
+                  <span className="text-[13px] font-semibold text-ink">{g.title}</span>
                   <span className="text-[12px] tabular-nums text-muted">{g.projects.length}</span>
                 </button>
                 {!folded && (

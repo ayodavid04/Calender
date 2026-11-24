@@ -9,6 +9,7 @@ create table if not exists public.notes (
   user_id uuid not null references auth.users (id) on delete cascade,
   -- Where it belongs. Any of these can be empty: a journal entry has no space.
   space_id text,          -- a list id: the list is now a space
+  section_id text,        -- a section inside the space (Leads, Gold...), from the list's sections
   project_id text,
   part_id text,           -- a project's part (Feature id)
   task_id text,           -- the task it was written about, e.g. the block that just ended
@@ -24,6 +25,9 @@ create table if not exists public.notes (
   updated_at timestamptz not null default now(),
   deleted_at timestamptz  -- a delete is kept as a mark, so other devices learn about it
 );
+
+-- Added 24 Nov 2026 night, after the table was first made.
+alter table public.notes add column if not exists section_id text;
 
 create index if not exists notes_user_updated on public.notes (user_id, updated_at);
 create index if not exists notes_user_created on public.notes (user_id, created_at desc);

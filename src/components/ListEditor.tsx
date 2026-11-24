@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { deleteFolder, deleteList, saveFolder, saveList, useAppState } from "@/lib/store";
 import { fmtTime } from "@/lib/dates";
-import type { Hours } from "@/lib/types";
+import { flatSections, removeSection } from "@/lib/spaces";
+import type { Hours, Section } from "@/lib/types";
 import { Field, Sheet, ghostButton, inputClass, primaryButton } from "./Sheet";
 import { Icon } from "./Icon";
 import { LIST_COLORS } from "./ui";
@@ -15,18 +16,20 @@ export function ListEditor({ listId, onClose }: { listId?: string; onClose: () =
   const [color, setColor] = useState(existing?.color ?? LIST_COLORS[0]);
   const [folderId, setFolderId] = useState<string | null>(existing?.folderId ?? null);
   const [hours, setHours] = useState<Hours | null>(existing?.hours ?? null);
+  const [sections, setSections] = useState<Section[]>(existing?.sections ?? []);
   const { dayStart, dayEnd } = state.settings;
 
   const save = () => {
     if (!name.trim()) return;
     if (hours && (hours.end <= hours.start || !hours.days.length)) return;
-    saveList({ id: existing?.id, name: name.trim(), color, folderId, hours });
+    const named = sections.map((x) => ({ ...x, name: x.name.trim() })).filter((x) => x.name);
+    saveList({ id: existing?.id, name: name.trim(), color, folderId, hours, sections: named.length ? named : undefined });
     onClose();
   };
 
   return (
     <Sheet
-      title={existing ? "Edit list" : "New list"}
+      title={existing ? "Edit space" : "New space"}
       onClose={onClose}
       footer={
         <>
@@ -34,7 +37,7 @@ export function ListEditor({ listId, onClose }: { listId?: string; onClose: () =
             <button
               className={`${ghostButton} text-danger`}
               onClick={() => {
-                if (confirm(`Delete the list "${existing.name}"? Its tasks move to Inbox.`)) {
+                if (confirm(`Delete the space "${existing.name}"? Its to-dos move to Inbox. Its notes stay, in the journal and search.`)) {
                   deleteList(existing.id);
                   onClose();
                 }
@@ -66,6 +69,9 @@ export function ListEditor({ listId, onClose }: { listId?: string; onClose: () =
               />
             ))}
           </div>
+        </Field>
+        <Field label="Sections" hint="Channels inside the space, e.g. Leads, Content, Websites. A section can have sections of its own, like Gold > My calls.">
+          <SectionsEditor sections={sections} onChange={setSections} />
         </Field>
         <Field label="Folder">
           <select className={inputClass} value={folderId ?? ""} onChange={(e) => setFolderId(e.target.value || null)}>
@@ -99,6 +105,82 @@ export function ListEditor({ listId, onClose }: { listId?: string; onClose: () =
     </Sheet>
   );
 }
+
+function SectionsEditor({ sections, onChange }: { sections: Section[]; onChange: (s: Section[]) => void }) {
+  const [text, setText] = useState("");
+  const add = (parentId: string | null, name: string) => {
+    if (!name.trim()) return;
+    const made: Section = { id: newId(), name: name.trim(), ...(parentId ? { parentId } : {}) };
+    // A new section inside another goes after that section's last one, so the order reads right.
+    const at = parentId ? Math.max(...sections.map((x, i) => (x.id === parentId || x.parentId === parentId ? i : -1))) + 1 : sections.length;
+    onChange([...sections.slice(0, at), made, ...sections.slice(at)]);
+  };
+  return (
+    <div>
+      <ul>
+        {flatSections(sections).map(({ section: x, depth }) => (
+          <li key={x.id} className="group flex items-center gap-1.5 py-0.5" style={{ paddingLeft: depth * 20 }}>
+            <span className={`shrink-0 rounded-full ${depth ? "h-[4px] w-[4px] bg-line-strong" : "h-[6px] w-[6px] bg-muted"}`} />
+            <input
+              className="min-w-0 flex-1 rounded-[var(--radius-sm)] bg-transparent px-1.5 py-1 text-[13.5px] text-ink outline-none hover:bg-sunken focus:bg-sunken"
+              value={x.name}
+              aria-label="Section name"
+              onChange={(e) => onChange(sections.map((y) => (y.id === x.id ? { ...y, name: e.target.value } : y)))}
+            />
+            {depth === 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const n = window.prompt(`A section inside ${x.name}:`);
+                  if (n) add(x.id, n);
+                }}
+                className="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[12px] text-muted hover:bg-hover hover:text-ink md:opacity-0 md:group-hover:opacity-100 md:focus:opacity-100"
+              >
+                + inside
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const inside = sections.filter((y) => y.parentId === x.id).length;
+                if (!inside || confirm(`Remove ${x.name} and the ${inside} section${inside === 1 ? "" : "s"} inside it? Their notes stay in the space.`)) {
+                  onChange(removeSection(sections, x.id));
+                }
+              }}
+              className="p-0.5 text-muted hover:text-ink md:opacity-0 md:group-hover:opacity-100 md:focus:opacity-100"
+              aria-label={`Remove ${x.name}`}
+            >
+              <Icon name="x" size={13} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="flex items-center gap-2 py-1">
+        <Icon name="plus" size={15} className="shrink-0 text-muted" />
+        <input
+          className="flex-1 bg-transparent text-[13.5px] text-ink outline-none placeholder:text-muted"
+          placeholder="Add a section"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              add(null, text);
+              setText("");
+            }
+          }}
+          onBlur={() => {
+            add(null, text);
+            setText("");
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+const newId = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
 const DAY_LETTERS = ["S", "M", "T", "W", "T", "F", "S"];
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
