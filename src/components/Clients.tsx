@@ -45,7 +45,7 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
         current === place ? "bg-accent-soft font-medium text-ink" : "text-ink-2 hover:bg-hover hover:text-ink"
       }`}
     >
-      <span className={`flex w-[18px] shrink-0 justify-center ${current === place ? "text-accent" : "text-muted"}`}>{lead}</span>
+      {lead !== null && <span className={`flex w-[18px] shrink-0 justify-center ${current === place ? "text-accent" : "text-muted"}`}>{lead}</span>}
       <span className="min-w-0 flex-1 truncate">{text}</span>
       {right}
     </button>
@@ -192,7 +192,7 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
                           <div className="ml-[29px] space-y-px border-l border-line pl-0.5">
                             {inner.map((c) => (
                               <div key={c.id} className="flex">
-                                {row(spacePlace(l.id, c.id), <span className="text-[12.5px]">{c.name}</span>, <span className="h-[4px] w-[4px] rounded-full bg-line" />)}
+                                {row(spacePlace(l.id, c.id), <span className="text-[12.5px]">{c.name}</span>, null)}
                               </div>
                             ))}
                           </div>
