@@ -233,7 +233,7 @@ button:disabled {
   --fc-border-color: var(--line);
   --fc-page-bg-color: var(--canvas);
   --fc-neutral-bg-color: var(--panel);
-  --fc-today-bg-color: transparent;
+  --fc-today-bg-color: var(--accent-soft);
   --fc-now-indicator-color: var(--danger);
   --fc-highlight-color: var(--accent-soft);
   --fc-event-border-color: transparent;
@@ -473,6 +473,49 @@ button:disabled {
 .fc .ev-issue {
   outline: 1.5px solid var(--danger);
   outline-offset: -1.5px;
+}
+
+/* Today: the header is tinted like its column, finished blocks fade, the block on now is outlined. */
+.fc .fc-col-header-cell.fc-day-today {
+  background: var(--accent-soft);
+}
+
+.fc .ev-past {
+  opacity: 0.55;
+}
+
+.fc .ev-now {
+  box-shadow: 0 0 0 2px var(--accent);
+  z-index: 3;
+}
+
+/* The hour you're in, and free gaps, drawn behind the blocks. */
+.fc .fc-bg-event.bg-hour {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  opacity: 1;
+}
+
+.fc .fc-bg-event.bg-gap {
+  background: transparent;
+  border: 1.5px dashed var(--accent);
+  border-radius: 6px;
+  margin: 1px 3px;
+  opacity: 1;
+}
+
+.fc .bg-gap-label {
+  display: block;
+  padding: 3px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  font-style: normal;
+  color: var(--accent);
+}
+
+/* Background blocks only matter on today's column in the day and week grids. */
+.fc .fc-daygrid-day .fc-bg-event.bg-hour,
+.fc .fc-daygrid-day .fc-bg-event.bg-gap {
+  display: none;
 }
 
 .fc-ev {

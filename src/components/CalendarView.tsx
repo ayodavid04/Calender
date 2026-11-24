@@ -10,11 +10,12 @@ import enGbLocale from "@fullcalendar/core/locales/en-gb";
 import type { DateSelectArg, DatesSetArg, DayHeaderContentArg, EventClickArg, EventContentArg, EventDropArg, EventInput, NowIndicatorContentArg } from "@fullcalendar/core";
 import { placed, updateTask, useAppState } from "@/lib/store";
 import { hm, toDate, todayYmd, ymd } from "@/lib/dates";
+import { blocksOn, freeGaps } from "@/lib/home";
 import type { Task } from "@/lib/types";
 import { UnscheduledList } from "./CalendarPanel";
 import { Icon } from "./Icon";
 import { Segmented } from "./Sheet";
-import { INBOX_COLOR, usePref, useUI } from "./ui";
+import { INBOX_COLOR, useNow, usePref, useUI } from "./ui";
 
 type CalView = "timeGridDay" | "timeGrid3Day" | "timeGrid7Day" | "timeGridWeek" | "dayGridMonth" | "listWeek";
 
@@ -54,6 +55,7 @@ export function CalendarView({
 }) {
   const state = useAppState();
   const ui = useUI();
+  const now = useNow();
   const calRef = useRef<FullCalendar>(null);
   const lastSelect = useRef(0);
   const [savedView, setCalView] = usePref<CalView>("calView", "timeGridDay");
@@ -80,7 +82,12 @@ export function CalendarView({
       const color = state.lists.find((l) => l.id === t.listId)?.color ?? INBOX_COLOR;
       const done = t.status === "done";
       const fixed = t.kind === "fixed";
-      const classNames = [fixed ? "ev-fixed" : "ev-flex", done ? "ev-done" : "", t.issue && !done ? "ev-issue" : ""];
+      // Finished blocks fade; the one on right now gets an outline.
+      const start = t.day && t.time ? toDate(t.day, t.time).getTime() : 0;
+      const end = start + t.duration * 60000;
+      const past = !!start && end <= now;
+      const onNow = !!start && start <= now && end > now;
+      const classNames = [fixed ? "ev-fixed" : "ev-flex", done ? "ev-done" : "", t.issue && !done ? "ev-issue" : "", past && !done ? "ev-past" : "", onNow ? "ev-now" : ""];
       // Soft tint with a coloured edge, like Notion Calendar. Fixed blocks get a stronger tint than flexible ones.
       const base = {
         id: t.id,
@@ -101,8 +108,16 @@ export function CalendarView({
         out.push({ ...base, title: `Due: ${t.title}`, start: t.deadline, allDay: true, classNames: [...classNames, "ev-deadline"] });
       }
     }
+    // Today: the hour you're in gets a band, and free gaps show as dashed blocks.
+    const today = todayYmd(new Date(now));
+    const hour = new Date(now);
+    hour.setMinutes(0, 0, 0);
+    out.push({ id: "bg-hour", start: hour, end: new Date(hour.getTime() + 3600000), display: "background", classNames: ["bg-hour"] });
+    for (const g of freeGaps(blocksOn(state, today), now)) {
+      out.push({ id: `bg-gap-${g.start}`, title: "Free", start: new Date(g.start), end: new Date(g.end), display: "background", classNames: ["bg-gap"] });
+    }
     return out;
-  }, [state.tasks, state.lists]);
+  }, [state, now]);
 
   const unscheduledCount = useMemo(() => state.tasks.filter((t) => t.status === "todo" && !t.time).length, [state.tasks]);
 
@@ -347,6 +362,7 @@ function renderDayHeader(arg: DayHeaderContentArg) {
 }
 
 function renderEvent(arg: EventContentArg) {
+  if (arg.event.display === "background") return arg.event.title ? <span className="bg-gap-label">{arg.event.title}</span> : null;
   const fixed = arg.event.extendedProps.kind === "fixed";
   if (arg.view.type === "listWeek") {
     return (

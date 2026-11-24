@@ -1,77 +1,153 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { deleteClient, saveClient, useAppState } from "@/lib/store";
-import { STAGE_NAMES, progress, projectTasks, sortProjects } from "@/lib/projects";
+import { todayYmd } from "@/lib/dates";
+import { STAGE_NAMES, projectTasks, sortProjects } from "@/lib/projects";
+import { countFor } from "@/lib/views";
 import type { Client, ClientStage } from "@/lib/types";
 import { Field, Segmented, Sheet, ghostButton, inputClass, primaryButton } from "./Sheet";
 import { Icon } from "./Icon";
 import { ProjectCard } from "./Projects";
-import type { Place } from "./Sidebar";
-import { useUI } from "./ui";
+import { SyncLine, type Place } from "./Sidebar";
+import { usePref, useUI } from "./ui";
 
-/** The side panel on the Clients screen: every client, with their projects underneath like lists in a folder. */
+/**
+ * The Projects panel: clients (each folds open to its projects), personal projects, then lists.
+ * Each list folds open to the tags used in it, which is where agents and notes will hook in later.
+ */
 export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place) => void }) {
   const state = useAppState();
   const ui = useUI();
+  const today = todayYmd();
   const clients = [...(state.clients ?? [])].sort((a, b) => stageRank[a.stage] - stageRank[b.stage] || label(a).localeCompare(label(b)));
   const projects = sortProjects(state.projects ?? []).filter((p) => p.status !== "done");
-  const loose = projects.filter((p) => !p.clientId || !clients.some((c) => c.id === p.clientId));
-  const active = (state.projects ?? []).filter((p) => p.status === "active").length;
+  const personal = projects.filter((p) => !p.clientId || !clients.some((c) => c.id === p.clientId));
+  const lists = [...state.lists].sort((a, b) => a.order - b.order);
+  // Folded-shut clients, and opened lists, are remembered on this device.
+  const [shut, setShut] = usePref<string[]>("crmShut", []);
+  const [opened, setOpened] = usePref<string[]>("listsOpen", []);
+  const toggle = (ids: string[], set: (v: string[]) => void, id: string) => set(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
+
+  const tagsIn = useMemo(() => {
+    const out = new Map<string, Map<string, number>>();
+    for (const t of state.tasks) {
+      if (t.status !== "todo" || !t.listId || !t.tags.length) continue;
+      const m = out.get(t.listId) ?? new Map<string, number>();
+      for (const tag of t.tags) m.set(tag, (m.get(tag) ?? 0) + 1);
+      out.set(t.listId, m);
+    }
+    return out;
+  }, [state.tasks]);
 
   const row = (place: Place, text: React.ReactNode, lead: React.ReactNode, right?: React.ReactNode) => (
     <button
       key={place}
       onClick={() => onPick(place)}
-      className={`flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-[7px] text-left text-[13.5px] transition-colors duration-150 ${
+      className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-[7px] text-left text-[13.5px] transition-colors duration-150 ${
         current === place ? "bg-hover font-medium text-ink" : "text-ink-2 hover:bg-hover hover:text-ink"
       }`}
     >
-      <span className={`flex w-[18px] justify-center ${current === place ? "text-accent" : "text-muted"}`}>{lead}</span>
+      <span className={`flex w-[18px] shrink-0 justify-center ${current === place ? "text-accent" : "text-muted"}`}>{lead}</span>
       <span className="min-w-0 flex-1 truncate">{text}</span>
       {right}
     </button>
   );
 
-  const projectRow = (id: string, name: string) => {
-    const p = progress(projectTasks(state, id));
-    return row(`project:${id}`, name, <Icon name="board" size={14} />, p.total ? <span className="text-[12px] tabular-nums text-muted">{p.pct}%</span> : undefined);
-  };
+  const count = (n: number) => (n ? <span className="text-[12px] tabular-nums text-muted">{n}</span> : undefined);
+  const openCount = (projectId: string) => projectTasks(state, projectId).filter((t) => t.status === "todo").length;
+  const listDot = (color: string) => <span className="h-[9px] w-[9px] rounded-full" style={{ background: color }} />;
+  const projectDot = (listId: string | null) => listDot(state.lists.find((l) => l.id === listId)?.color ?? "var(--line-strong)");
+
+  const fold = (isOpen: boolean, onClick: () => void, name: string) => (
+    <button
+      onClick={onClick}
+      className="flex h-[30px] w-[22px] shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted hover:bg-hover hover:text-ink"
+      aria-expanded={isOpen}
+      aria-label={`${isOpen ? "Fold" : "Open"} ${name}`}
+    >
+      <Icon name={isOpen ? "down" : "right"} size={13} />
+    </button>
+  );
+
+  const heading = (text: string, add?: () => void, addLabel?: string) => (
+    <div className="mb-1 mt-6 flex items-center justify-between pl-2.5 pr-1">
+      <span className="text-[12px] font-medium text-muted">{text}</span>
+      {add && (
+        <button onClick={add} className="rounded-[var(--radius-sm)] p-1 text-muted hover:bg-hover hover:text-ink" aria-label={addLabel} title={addLabel}>
+          <Icon name="plus" size={14} />
+        </button>
+      )}
+    </div>
+  );
 
   return (
     <nav className="thin-scroll flex h-full flex-col overflow-y-auto px-3 pb-3">
-      <div className="space-y-px">{row("projects", "All projects", <Icon name="briefcase" size={16} />, active ? <span className="text-[12px] tabular-nums text-muted">{active}</span> : undefined)}</div>
+      <div className="flex">{row("projects", "All projects", <Icon name="briefcase" size={16} />)}</div>
 
-      <div className="mb-1 mt-6 flex items-center justify-between pl-2.5 pr-1">
-        <span className="text-[12px] font-medium text-muted">Clients</span>
-        <span className="flex">
-          <button onClick={() => ui.openProject()} className="rounded-[var(--radius-sm)] p-1 text-muted hover:bg-hover hover:text-ink" aria-label="New project" title="New project">
-            <Icon name="board" size={14} />
-          </button>
-          <button onClick={() => ui.openClient()} className="rounded-[var(--radius-sm)] p-1 text-muted hover:bg-hover hover:text-ink" aria-label="New client" title="New client">
-            <Icon name="plus" size={14} />
-          </button>
-        </span>
-      </div>
-
+      {heading("Clients", () => ui.openClient(), "New client")}
       <div className="space-y-px">
         {clients.length === 0 && <p className="px-2.5 py-1 text-[12.5px] text-muted">No clients yet.</p>}
         {clients.map((c) => {
           const theirs = projects.filter((p) => p.clientId === c.id);
+          const isOpen = !shut.includes(c.id);
           return (
             <div key={c.id}>
-              {row(`client:${c.id}`, label(c), <Icon name="user" size={15} />, c.stage === "client" ? undefined : <span className="text-[11.5px] text-muted">{STAGE_NAMES[c.stage]}</span>)}
-              {theirs.length > 0 && <div className="ml-[17px] space-y-px border-l border-line pl-1.5">{theirs.map((p) => projectRow(p.id, p.name))}</div>}
+              <div className="flex items-center">
+                {theirs.length > 0 ? fold(isOpen, () => toggle(shut, setShut, c.id), label(c)) : <span className="w-[22px] shrink-0" />}
+                {row(
+                  `client:${c.id}`,
+                  label(c),
+                  <Icon name="user" size={15} />,
+                  c.stage === "client" ? count(theirs.reduce((n, p) => n + openCount(p.id), 0)) : <span className="text-[11.5px] text-muted">{STAGE_NAMES[c.stage]}</span>,
+                )}
+              </div>
+              {isOpen && theirs.length > 0 && (
+                <div className="ml-[38px] space-y-px border-l border-line pl-1.5">
+                  {theirs.map((p) => (
+                    <div key={p.id} className="flex">{row(`project:${p.id}`, p.name, projectDot(p.listId), count(openCount(p.id)))}</div>
+                  ))}
+                </div>
+              )}
             </div>
           );
         })}
-        {loose.length > 0 && (
-          <>
-            <div className="mb-1 mt-4 pl-2.5 text-[12px] font-medium text-muted">No client</div>
-            {loose.map((p) => projectRow(p.id, p.name))}
-          </>
-        )}
       </div>
+
+      {heading("Personal projects", () => ui.openProject(), "New personal project")}
+      <div className="space-y-px">
+        {personal.length === 0 && <p className="px-2.5 py-1 text-[12.5px] text-muted">None yet.</p>}
+        {personal.map((p) => (
+          <div key={p.id} className="flex pl-[22px]">{row(`project:${p.id}`, p.name, projectDot(p.listId), count(openCount(p.id)))}</div>
+        ))}
+      </div>
+
+      {heading("Lists", () => ui.openList(), "New list")}
+      <div className="space-y-px">
+        {lists.map((l) => {
+          const tags = [...(tagsIn.get(l.id) ?? new Map<string, number>()).entries()].sort((a, b) => b[1] - a[1]);
+          const isOpen = opened.includes(l.id);
+          return (
+            <div key={l.id}>
+              <div className="flex items-center">
+                {tags.length > 0 ? fold(isOpen, () => toggle(opened, setOpened, l.id), l.name) : <span className="w-[22px] shrink-0" />}
+                {row(`list:${l.id}`, l.name, listDot(l.color), count(countFor(`list:${l.id}`, state, today)))}
+              </div>
+              {isOpen && tags.length > 0 && (
+                <div className="ml-[38px] space-y-px border-l border-line pl-1.5">
+                  {tags.map(([tag, n]) => (
+                    <div key={tag} className="flex">{row(`tag:${tag}`, tag, <span className="text-[13px] font-medium">#</span>, count(n))}</div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="flex-1" />
+      <div className="mt-6 flex">{row("closed", "Completed", <Icon name="done" size={16} />)}</div>
+      <SyncLine />
     </nav>
   );
 }

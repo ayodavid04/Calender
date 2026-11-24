@@ -69,3 +69,9 @@ export function sortProjects(projects: Project[]): Project[] {
   const rank: Record<Project["status"], number> = { active: 0, planning: 1, paused: 2, done: 3 };
   return [...projects].sort((a, b) => rank[a.status] - rank[b.status] || (a.createdAt < b.createdAt ? -1 : 1));
 }
+
+/** What to pick up next on a project: something already started, else the most important open one. */
+export function nextUp(tasks: Task[]): Task | undefined {
+  const open = tasks.filter((t) => t.status === "todo");
+  return open.find((t) => t.doing) ?? [...open].sort((a, b) => b.priority - a.priority || ((a.day ?? a.deadline ?? "9999") < (b.day ?? b.deadline ?? "9999") ? -1 : 1) || (a.title < b.title ? -1 : 1))[0];
+}

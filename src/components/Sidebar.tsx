@@ -7,18 +7,29 @@ import { countFor, tagCounts } from "@/lib/views";
 import { cloudEnabled, useSync } from "@/lib/sync";
 import type { List, ViewId } from "@/lib/types";
 import { Icon } from "./Icon";
-import { isMsg, useWaitingCount, type MsgPlace } from "./Messages";
+import { isMsg, type MsgPlace } from "./Messages";
 import { useUI } from "./ui";
 
 /** The Clients screen: all projects, one client, or one project. */
 export type CrmPlace = "projects" | `client:${string}` | `project:${string}`;
-export type Place = "calendar" | "routines" | "matrix" | "focus" | CrmPlace | MsgPlace | ViewId;
+export type Place = "home" | "calendar" | "routines" | "matrix" | "focus" | CrmPlace | MsgPlace | ViewId;
 
 export const isCrm = (p: Place): p is CrmPlace => p === "projects" || p.startsWith("client:") || p.startsWith("project:");
 
-/** Which of the main screens a place belongs to. */
-export type Mode = "tasks" | "calendar" | "messages" | "crm";
-export const modeOf = (p: Place): Mode => (p === "calendar" ? "calendar" : isMsg(p) ? "messages" : isCrm(p) ? "crm" : "tasks");
+/** Which of the main screens a place belongs to. Lists, tags and Completed sit with Projects. */
+export type Mode = "home" | "calendar" | "priorities" | "messages" | "crm" | "tasks";
+export const modeOf = (p: Place): Mode =>
+  p === "home" || p === "overdue" || p === "focus"
+    ? "home"
+    : p === "calendar"
+      ? "calendar"
+      : p === "matrix"
+        ? "priorities"
+        : isMsg(p)
+          ? "messages"
+          : isCrm(p)
+            ? "crm"
+            : "tasks";
 
 /** The number on the Messages button: people waiting on a reply. */
 export function Badge({ n, className = "" }: { n: number; className?: string }) {
@@ -53,10 +64,9 @@ export function Logo({ size = 28 }: { size?: number }) {
   );
 }
 
-/** The slim strip on the far left: switch between Tasks, Calendar, Messages and Clients. */
-export function Rail({ mode, onPick, lastView, lastCrm }: { mode: Mode; onPick: (p: Place) => void; lastView: ViewId; lastCrm: CrmPlace }) {
+/** The slim strip on the far left: Home, Calendar, Priorities and Projects. */
+export function Rail({ mode, onPick, lastCrm }: { mode: Mode; onPick: (p: Place) => void; lastCrm: CrmPlace }) {
   const ui = useUI();
-  const waiting = useWaitingCount();
   const item = (active: boolean, label: string, icon: IconName, onClick: () => void, badge = 0) => (
     <button
       onClick={onClick}
@@ -74,13 +84,10 @@ export function Rail({ mode, onPick, lastView, lastCrm }: { mode: Mode; onPick: 
 
   return (
     <nav className="hidden w-[60px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-rail py-4 md:flex">
-      <div className="mb-4">
-        <Logo />
-      </div>
-      {item(mode === "tasks", "Tasks", "tasks", () => onPick(lastView))}
+      {item(mode === "home", "Home", "home", () => onPick("home"))}
       {item(mode === "calendar", "Calendar", "calendar", () => onPick("calendar"))}
-      {item(mode === "messages", "Messages", "chat", () => onPick("messages"), waiting)}
-      {item(mode === "crm", "Clients", "briefcase", () => onPick(lastCrm))}
+      {item(mode === "priorities", "Priorities", "grid", () => onPick("matrix"))}
+      {item(mode === "crm" || mode === "tasks", "Projects", "briefcase", () => onPick(lastCrm))}
       <div className="flex-1" />
       <button
         onClick={() => ui.openNew()}
@@ -194,7 +201,7 @@ export function ListNav({ current, onPick }: { current: Place; onPick: (p: Place
   );
 }
 
-function SyncLine() {
+export function SyncLine() {
   const sync = useSync();
   const text = !cloudEnabled
     ? "Saved on this device"

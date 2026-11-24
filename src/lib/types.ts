@@ -197,6 +197,20 @@ export interface LogEntry {
   id: string;
   at: string;
   text: string;
+  /** What sort of note: a decision and why, evidence found, or a plain note. Agents will add "agent" notes. */
+  kind?: NoteKind;
+}
+
+export type NoteKind = "note" | "decision" | "evidence" | "agent";
+
+/** How a project is run: a to do / doing / done board, steps in order, or a plain list. */
+export type ProjectMethod = "kanban" | "stages" | "list";
+
+/** A file, folder or web page that belongs to a project. */
+export interface ProjectLink {
+  id: string;
+  label: string;
+  url: string;
 }
 
 export interface Project {
@@ -211,6 +225,9 @@ export interface Project {
   listId: string | null;
   features: Feature[];
   log: LogEntry[];
+  /** How it's run. Missing = kanban. With "stages", the parts are steps done in order. */
+  method?: ProjectMethod;
+  links?: ProjectLink[];
   createdAt: string;
   updatedAt?: string;
 }

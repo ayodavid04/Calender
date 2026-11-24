@@ -5,7 +5,7 @@ import { replan, type ReplanResult, type Trigger } from "./replan";
 import { todayYmd } from "./dates";
 import { routineCopiesToAdd, staleRoutineCopies } from "./routines";
 import type { RoutineDraft } from "./icsImport";
-import { DEFAULT_SETTINGS, type AppState, type Client, type Folder, type List, type Project, type Routine, type Settings, type Task } from "./types";
+import { DEFAULT_SETTINGS, type AppState, type Client, type Folder, type List, type NoteKind, type Project, type Routine, type Settings, type Task } from "./types";
 
 // Always saved in this browser; when signed in, sync.ts also keeps it in Supabase.
 const KEY = "planner:v1";
@@ -439,11 +439,28 @@ export function deleteProject(id: string) {
   });
 }
 
-export function addLogEntry(projectId: string, text: string, at = new Date().toISOString()) {
+export function addLogEntry(projectId: string, text: string, at = new Date().toISOString(), kind: NoteKind = "note") {
+  const s = getState();
+  const entry = kind === "note" ? { id: uid(), at, text } : { id: uid(), at, text, kind };
+  commit({
+    ...s,
+    projects: (s.projects ?? []).map((p) => (p.id === projectId ? { ...p, log: [...p.log, entry] } : p)),
+  });
+}
+
+export function addProjectLink(projectId: string, label: string, url: string) {
   const s = getState();
   commit({
     ...s,
-    projects: (s.projects ?? []).map((p) => (p.id === projectId ? { ...p, log: [...p.log, { id: uid(), at, text }] } : p)),
+    projects: (s.projects ?? []).map((p) => (p.id === projectId ? { ...p, links: [...(p.links ?? []), { id: uid(), label, url }] } : p)),
+  });
+}
+
+export function deleteProjectLink(projectId: string, linkId: string) {
+  const s = getState();
+  commit({
+    ...s,
+    projects: (s.projects ?? []).map((p) => (p.id === projectId ? { ...p, links: (p.links ?? []).filter((l) => l.id !== linkId) } : p)),
   });
 }
 

@@ -1,0 +1,316 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { moveLater, toggleDone, useAppState } from "@/lib/store";
+import { fmtDay, fmtDuration, fmtTime, hm, todayYmd } from "@/lib/dates";
+import { blocksOn, comingUp, freeGaps, gapCandidates, isBig, overdueSplit, splitDay, type Block, type Coming } from "@/lib/home";
+import { nextUp, projectTasks, sortProjects } from "@/lib/projects";
+import type { Task } from "@/lib/types";
+import { startFocus } from "./Focus";
+import { Icon } from "./Icon";
+import { outlineButton, primaryButton } from "./Sheet";
+import { INBOX_COLOR, useNow, usePref, useUI } from "./ui";
+
+const MIN = 60000;
+
+/** "in 55 min", "in 2h 25m". */
+function inTime(ms: number): string {
+  const m = Math.max(0, Math.round(ms / MIN));
+  return m < 1 ? "now" : `in ${fmtDuration(m)}`;
+}
+
+const clock = (ms: number) => fmtTime(hm(new Date(ms)));
+
+const card = "rounded-[var(--radius-lg)] border border-line bg-surface px-4 py-3.5 md:px-5 md:py-4";
+const cardTitle = "mb-2.5 flex items-center justify-between gap-2 text-[13px] font-medium text-muted";
+
+/** The first screen: what's on now, the rest of today, a free gap to use, and what's coming. */
+export function HomeView() {
+  const state = useAppState();
+  const ui = useUI();
+  const now = useNow();
+  const today = todayYmd(new Date(now));
+  const colorOf = (t: Task) => state.lists.find((l) => l.id === t.listId)?.color ?? INBOX_COLOR;
+  const listName = (t: Task) => state.lists.find((l) => l.id === t.listId)?.name;
+
+  const blocks = useMemo(() => blocksOn(state, today), [state, today]);
+  const { earlier, current, rest } = splitDay(blocks, now);
+  const gaps = freeGaps(blocks, now);
+  const untimed = state.tasks.filter((t) => t.status === "todo" && t.day === today && !t.time);
+  const coming = useMemo(() => comingUp(state, today), [state, today]);
+  const overdue = useMemo(() => overdueSplit(state, today), [state, today]);
+  const projects = sortProjects(state.projects ?? [])
+    .filter((p) => p.status === "active" || p.status === "planning")
+    .map((p) => ({ p, next: nextUp(projectTasks(state, p.id)) }))
+    .filter((x) => x.next);
+  const clients = new Map((state.clients ?? []).map((c) => [c.id, c]));
+
+  const [showEarlier, setShowEarlier] = useState(false);
+  const title = new Date(now).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+
+  // The timeline: blocks still to come with the free gaps between them.
+  const timeline: ({ type: "block"; b: Block } | { type: "gap"; start: number; end: number })[] = [
+    ...rest.map((b) => ({ type: "block" as const, b })),
+    ...gaps.filter((g) => g.start > now + MIN || !current).map((g) => ({ type: "gap" as const, start: g.start, end: g.end })),
+  ].sort((a, b) => (a.type === "block" ? a.b.start : a.start) - (b.type === "block" ? b.b.start : b.start));
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="mx-auto flex w-full max-w-[1100px] items-baseline gap-3 px-4 pb-3 pt-[max(0.9rem,env(safe-area-inset-top))] md:px-10 md:pb-5 md:pt-8">
+        <h1 className="font-display min-w-0 flex-1 truncate text-[22px] font-semibold leading-none md:text-[28px]">{title}</h1>
+      </header>
+
+      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-32 md:px-10 md:pb-10">
+        <div className="mx-auto grid max-w-[1100px] grid-cols-1 gap-4 md:grid-cols-[1.1fr_0.9fr] md:gap-5">
+          <div className="flex min-w-0 flex-col gap-4 md:gap-5">
+            <NowCard current={current} next={rest[0]} now={now} listName={listName} />
+
+            <section className={card}>
+              <h2 className={cardTitle}>Rest of today</h2>
+              {earlier.length > 0 && (
+                <button onClick={() => setShowEarlier(!showEarlier)} className="mb-2 flex items-center gap-1 text-[12.5px] text-muted hover:text-ink">
+                  <Icon name={showEarlier ? "down" : "right"} size={12} />
+                  Earlier: {earlier.length} block{earlier.length === 1 ? "" : "s"}
+                </button>
+              )}
+              <ol className="relative pl-[76px] before:absolute before:bottom-2 before:left-[61px] before:top-2 before:w-[2px] before:bg-line">
+                {showEarlier &&
+                  earlier.map((b) => (
+                    <TimelineRow key={b.task.id} time={b.start} small faded done={b.task.status === "done"} color={colorOf(b.task)} onClick={() => ui.openEdit(b.task.id)}>
+                      {b.task.title}
+                    </TimelineRow>
+                  ))}
+                {timeline.length === 0 && !showEarlier && <li className="py-1 text-[13px] text-muted">Nothing else today.</li>}
+                {timeline.map((item) =>
+                  item.type === "gap" ? (
+                    <li key={`gap-${item.start}`} className="relative py-[5px]">
+                      <span className="absolute left-[-76px] top-[11px] w-[44px] text-right text-[12.5px] tabular-nums text-muted">{clock(item.start)}</span>
+                      <span className="absolute left-[-20px] top-[12px] h-[10px] w-[10px] rounded-full border-2 border-accent bg-surface" />
+                      <span className="block rounded-[var(--radius-md)] border border-dashed border-accent bg-accent-soft px-2.5 py-1.5 text-[12.5px] font-medium text-accent">
+                        Free until {clock(item.end)}
+                      </span>
+                    </li>
+                  ) : (
+                    <TimelineRow
+                      key={item.b.task.id}
+                      time={item.b.start}
+                      small={!isBig(item.b.task)}
+                      color={colorOf(item.b.task)}
+                      sub={isBig(item.b.task) ? `${fmtDuration(item.b.task.duration)}, ${inTime(item.b.start - now)}` : undefined}
+                      onClick={() => ui.openEdit(item.b.task.id)}
+                    >
+                      {item.b.task.title}
+                    </TimelineRow>
+                  ),
+                )}
+              </ol>
+              {untimed.length > 0 && (
+                <div className="mt-3 border-t border-line pt-2.5">
+                  <p className="mb-1 text-[12px] text-muted">Also today, no time set</p>
+                  {untimed.map((t) => (
+                    <button key={t.id} onClick={() => ui.openEdit(t.id)} className="flex w-full items-center gap-2 py-1 text-left text-[13px] text-ink-2 hover:text-ink">
+                      <span className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ background: colorOf(t) }} />
+                      <span className="truncate">{t.title}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+
+          <div className="flex min-w-0 flex-col gap-4 md:gap-5">
+            <GapCard gap={gaps[0]} candidates={gapCandidates(state, today, now)} today={today} now={now} />
+
+            {coming.length > 0 && (
+              <section className={card}>
+                <h2 className={cardTitle}>Coming up</h2>
+                <ul>
+                  {coming.slice(0, 6).map((c) => (
+                    <ComingRow key={c.key} c={c} today={today} onClick={() => (c.taskId ? ui.openEdit(c.taskId) : c.projectId && ui.go(`project:${c.projectId}`))} />
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            {projects.length > 0 && (
+              <section className={card}>
+                <h2 className={cardTitle}>Next step on each project</h2>
+                <ul>
+                  {projects.map(({ p, next }) => (
+                    <li key={p.id} className="border-t border-line first:border-t-0">
+                      <button onClick={() => ui.go(`project:${p.id}`)} className="flex w-full items-center gap-3 py-2 text-left">
+                        <span className="flex w-[120px] shrink-0 items-center gap-2 truncate text-[12.5px] text-muted">
+                          <span className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ background: state.lists.find((l) => l.id === p.listId)?.color ?? INBOX_COLOR }} />
+                          <span className="truncate">{p.clientId ? clients.get(p.clientId)?.business || p.name : p.name}</span>
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink">{next!.title}</span>
+                        <Icon name="right" size={14} className="shrink-0 text-muted" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
+        </div>
+
+        {(overdue.matters.length > 0 || overdue.old.length > 0) && (
+          <button
+            onClick={() => ui.go("overdue")}
+            className="mx-auto mt-4 flex w-full max-w-[1100px] items-center gap-3 rounded-[var(--radius-lg)] border border-dashed border-line-strong px-4 py-2.5 text-left text-[13px] text-ink-2 hover:bg-hover md:mt-5"
+          >
+            {overdue.matters.length > 0 && (
+              <span className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-danger" />
+                {overdue.matters.length} overdue still matter{overdue.matters.length === 1 ? "s" : ""}
+              </span>
+            )}
+            {overdue.old.length > 0 && (
+              <span className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-line-strong" />
+                {overdue.old.length} old block{overdue.old.length === 1 ? "" : "s"}
+              </span>
+            )}
+            <span className="ml-auto font-medium text-accent">Review</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function NowCard({ current, next, now, listName }: { current: Block | null; next?: Block; now: number; listName: (t: Task) => string | undefined }) {
+  const ui = useUI();
+  if (!current) {
+    return (
+      <section className={card}>
+        <h2 className={cardTitle}>Now</h2>
+        <p className="font-display text-[19px] font-semibold leading-snug">{next ? `Free until ${clock(next.start)}` : "Nothing else on today"}</p>
+        {next && <p className="mt-1 text-[13px] text-muted">Next: {next.task.title}</p>}
+      </section>
+    );
+  }
+  const t = current.task;
+  const pct = Math.min(100, Math.max(0, ((now - current.start) / (current.end - current.start)) * 100));
+  const started = Math.round((now - current.start) / MIN);
+  const left = Math.round((current.end - now) / MIN);
+  return (
+    <section className={`${card} border-accent shadow-[0_0_0_3px_var(--accent-soft)]`}>
+      <h2 className={cardTitle}>
+        Now
+        <span className="font-semibold text-accent">
+          {clock(current.start)} to {clock(current.end)}
+        </span>
+      </h2>
+      <button onClick={() => ui.openEdit(t.id)} className="font-display block text-left text-[20px] font-semibold leading-snug md:text-[22px]">
+        {t.title}
+      </button>
+      {listName(t) && <p className="mt-0.5 text-[13px] text-ink-2">{listName(t)}</p>}
+      <span className="mb-1.5 mt-3.5 block h-1.5 overflow-hidden rounded-full bg-sunken">
+        <span className="block h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
+      </span>
+      <p className="flex justify-between text-[12.5px] text-muted">
+        <span>{started < 1 ? "Just started" : `Started ${fmtDuration(started)} ago`}</span>
+        <span>{fmtDuration(Math.max(0, left))} left</span>
+      </p>
+      {t.status === "todo" && (
+        <div className="mt-3.5 flex flex-wrap gap-2">
+          <button className={primaryButton} onClick={() => toggleDone(t.id)}>Done</button>
+          {t.kind === "flexible" && <button className={outlineButton} onClick={() => moveLater(t.id)}>Not done, move it</button>}
+        </div>
+      )}
+      {t.status === "done" && <p className="mt-3 text-[13px] font-medium text-[#3f9b6e]">Done</p>}
+    </section>
+  );
+}
+
+function TimelineRow({
+  time,
+  small,
+  faded,
+  done,
+  color,
+  sub,
+  onClick,
+  children,
+}: {
+  time: number;
+  small?: boolean;
+  faded?: boolean;
+  done?: boolean;
+  color: string;
+  sub?: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <li className={`relative ${small ? "py-[5px]" : "py-[7px]"} ${faded ? "opacity-60" : ""}`}>
+      <span className={`absolute left-[-76px] w-[44px] text-right tabular-nums text-muted ${small ? "top-[6px] text-[11.5px]" : "top-[9px] text-[12.5px]"}`}>{clock(time)}</span>
+      <span
+        className={`absolute rounded-full border-2 ${small ? "left-[-19px] top-[11px] h-[8px] w-[8px] bg-surface" : "left-[-20px] top-[13px] h-[10px] w-[10px]"}`}
+        style={{ borderColor: color, background: small ? undefined : color }}
+      />
+      <button onClick={onClick} className="block w-full text-left">
+        <span className={`block ${small ? "text-[12.5px] text-muted" : "text-[14.5px] font-medium text-ink"} ${done ? "line-through decoration-line-strong" : ""}`}>{children}</span>
+        {sub && <span className="block text-[12.5px] text-muted">{sub}</span>}
+      </button>
+    </li>
+  );
+}
+
+/** Shows up only when there's free time today and something from today didn't get done. */
+function GapCard({ gap, candidates, today, now }: { gap?: { start: number; end: number }; candidates: Task[]; today: string; now: number }) {
+  const ui = useUI();
+  const [dismissed, setDismissed] = usePref<string | null>("gapDismissed", null);
+  const [pick, setPick] = useState(0);
+  if (!gap || !candidates.length || dismissed === today) return null;
+  const t = candidates[pick % candidates.length];
+  const inGap = gap.start <= now + MIN;
+  return (
+    <section className={`${card} border-accent bg-[linear-gradient(180deg,var(--accent-soft),var(--surface)_70%)]`}>
+      <h2 className={cardTitle}>
+        {inGap ? "You're free right now" : "You've got a gap"}
+        <span className="font-semibold text-accent">
+          {clock(gap.start)} to {clock(gap.end)}
+        </span>
+      </h2>
+      <p className="font-display text-[16px] font-semibold leading-snug">25 minutes on {t.title}?</p>
+      <p className="mt-1 text-[13px] text-ink-2">{t.time ? "It was on today and didn't get done." : "It's on today with no time set."} Even part of it counts.</p>
+      <div className="mt-3.5 flex flex-wrap gap-2">
+        <button
+          className={primaryButton}
+          onClick={() => {
+            startFocus({ id: t.id, title: t.title });
+            ui.go("focus");
+          }}
+        >
+          Start 25 min
+        </button>
+        {candidates.length > 1 && <button className={outlineButton} onClick={() => setPick(pick + 1)}>Something else</button>}
+        <button className={outlineButton} onClick={() => setDismissed(today)}>Not today</button>
+      </div>
+    </section>
+  );
+}
+
+const KIND_LABEL: Record<Coming["kind"], string> = { event: "", deadline: "deadline", countdown: "", project: "project due" };
+
+function ComingRow({ c, today, onClick }: { c: Coming; today: string; onClick: () => void }) {
+  const days = Math.round((new Date(`${c.day}T12:00:00`).getTime() - new Date(`${today}T12:00:00`).getTime()) / 86400000);
+  return (
+    <li>
+      <button onClick={onClick} className="flex w-full items-baseline gap-3 py-[7px] text-left">
+        <span className="w-[108px] shrink-0 whitespace-nowrap text-[12.5px] tabular-nums text-muted">
+          {fmtDay(c.day)}
+          {c.time ? ` ${fmtTime(c.time)}` : ""}
+        </span>
+        <span className={`min-w-0 flex-1 truncate text-[13.5px] ${c.kind === "countdown" ? "font-semibold text-ink" : "text-ink"}`}>{c.title}</span>
+        {c.kind === "countdown" ? (
+          <span className="shrink-0 text-[12px] font-semibold text-accent">{days} day{days === 1 ? "" : "s"}</span>
+        ) : (
+          KIND_LABEL[c.kind] && <span className="shrink-0 text-[11.5px] text-muted">{KIND_LABEL[c.kind]}</span>
+        )}
+      </button>
+    </li>
+  );
+}

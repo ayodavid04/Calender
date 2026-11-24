@@ -10,18 +10,20 @@ import { CalendarView, type Jump } from "./CalendarView";
 import { CheckIn } from "./CheckIn";
 import { ClientEditor, ClientView, CrmNav } from "./Clients";
 import { Icon } from "./Icon";
-import { MessagesNav, MessagesView, ThreadView, isMsg, useWaitingCount } from "./Messages";
+import { MessagesNav, MessagesView, ThreadView, isMsg } from "./Messages";
 import { FolderEditor, ListEditor } from "./ListEditor";
 import { Login } from "./Login";
 import { SettingsEditor } from "./Settings";
 import { RoutineEditor, RoutinesView } from "./Routines";
 import { FocusBar, FocusView } from "./Focus";
+import { HomeView } from "./Home";
 import { MatrixView } from "./Matrix";
+import { OverdueView } from "./Overdue";
 import { MoveNotice } from "./MoveNotice";
 import { ProjectEditor, ProjectsHome, ProjectView } from "./Projects";
 import { QuickAdd } from "./QuickAdd";
 import { Segmented, Sheet } from "./Sheet";
-import { Badge, ListNav, Logo, Rail, isCrm, modeOf, type CrmPlace, type Mode, type Place } from "./Sidebar";
+import { Badge, Rail, isCrm, modeOf, type CrmPlace, type Mode, type Place } from "./Sidebar";
 import { CalendarPanel } from "./CalendarPanel";
 import { TaskEditor } from "./TaskEditor";
 import { TaskList } from "./TaskList";
@@ -40,7 +42,10 @@ type Modal =
   | { type: "project"; id?: string; clientId?: string }
   | null;
 
-const PANEL_TITLE: Record<Mode, string> = { tasks: "Tasks", calendar: "Calendar", messages: "Messages", crm: "Clients" };
+const PANEL_TITLE: Record<Mode, string> = { home: "Home", tasks: "Projects", calendar: "Calendar", priorities: "Priorities", messages: "Messages", crm: "Projects" };
+
+/** Home and Priorities use the whole width; the others have a side panel. */
+const HAS_PANEL: Record<Mode, boolean> = { home: false, priorities: false, calendar: true, messages: true, crm: true, tasks: true };
 
 const ASK_WINDOW_MS = 12 * 60 * 60 * 1000;
 
@@ -75,15 +80,14 @@ export default function App() {
 function Planner() {
   const state = useAppState();
   const now = useNow();
-  // Always open on Today's tasks, unless a message notification was tapped.
+  // Always open on Home, unless a message notification was tapped.
   const [place, setPlaceState] = useState<Place>(() => {
     const dm = dmFromUrl(window.location.href);
-    return dm ? `dm:${dm}` : "today";
+    return dm ? `dm:${dm}` : "home";
   });
-  const waiting = useWaitingCount();
   // Back from a conversation goes to the list it was opened from.
   const [lastMsgList, setLastMsgList] = useState<Place>("messages");
-  const [lastView, setLastView] = usePref<ViewId>("lastView", "today");
+  const [, setLastView] = usePref<ViewId>("lastView", "today");
   const [lastCrm, setLastCrm] = usePref<CrmPlace>("lastCrm", "projects");
   const [modal, setModal] = useState<Modal>(() => {
     const id = checkinFromUrl(window.location.href);
@@ -161,7 +165,7 @@ function Planner() {
     (p.startsWith("list:") && !state.lists.some((l) => `list:${l.id}` === p)) ||
     (p.startsWith("client:") && !(state.clients ?? []).some((c) => `client:${c.id}` === p)) ||
     (p.startsWith("project:") && !(state.projects ?? []).some((x) => `project:${x.id}` === p));
-  const safePlace: Place = gone(place) ? (isCrm(place) ? "projects" : "today") : place;
+  const safePlace: Place = gone(place) ? (isCrm(place) ? "projects" : "home") : place;
   const safeCrm: CrmPlace = gone(lastCrm) ? "projects" : lastCrm;
 
   const pick = (p: Place) => {
@@ -169,7 +173,9 @@ function Planner() {
     if (isCrm(p)) setLastCrm(p);
     else if (isMsg(p)) {
       if (!p.startsWith("dm:")) setLastMsgList(p);
-    } else if (p !== "calendar" && p !== "routines" && p !== "matrix" && p !== "focus") setLastView(p);
+    } else if (p !== "home" && p !== "calendar" && p !== "routines" && p !== "matrix" && p !== "focus") setLastView(p);
+    // Lists, tags and Completed open from the Projects panel, so the briefcase goes back to them.
+    if (p.startsWith("list:") || p.startsWith("tag:") || p === "closed") setLastCrm(p as CrmPlace);
     setDrawer(false);
   };
   const pickRef = useRef(pick);
@@ -213,22 +219,15 @@ function Planner() {
   // On a project, the add button adds a to-do to it.
   const shownProject = safePlace.startsWith("project:") ? (state.projects ?? []).find((p) => `project:${p.id}` === safePlace) : undefined;
   const addDefaults: Draft | undefined = shownProject ? { projectId: shownProject.id, listId: shownProject.listId } : undefined;
-  const nav =
-    mode === "crm" ? (
-      <CrmNav current={safePlace} onPick={pick} />
-    ) : mode === "messages" ? (
-      <MessagesNav current={safePlace} onPick={pick} />
-    ) : (
-      <ListNav current={safePlace} onPick={pick} />
-    );
+  const nav = mode === "messages" ? <MessagesNav current={safePlace} onPick={pick} /> : <CrmNav current={safePlace} onPick={pick} />;
 
 
   return (
     <UIContext.Provider value={ui}>
       <div className="flex h-dvh overflow-hidden bg-canvas">
-        <Rail mode={mode} onPick={pick} lastView={lastView} lastCrm={safeCrm} />
+        <Rail mode={mode} onPick={pick} lastCrm={safeCrm} />
 
-        <aside className="hidden w-[256px] shrink-0 flex-col border-r border-line bg-panel md:flex">
+        <aside className={`hidden w-[256px] shrink-0 flex-col border-r border-line bg-panel ${HAS_PANEL[mode] ? "md:flex" : ""}`}>
           <div className="px-5 pb-4 pt-6">
             <span className="font-display text-[15px] font-semibold">{PANEL_TITLE[mode]}</span>
           </div>
@@ -238,7 +237,11 @@ function Planner() {
         </aside>
 
         <main className="flex min-w-0 flex-1 flex-col">
-          {onCalendar ? (
+          {safePlace === "home" ? (
+            <HomeView />
+          ) : safePlace === "overdue" ? (
+            <OverdueView />
+          ) : onCalendar ? (
             <CalendarView onMenu={() => setDrawer(true)} jump={jump} onShown={setShownDay} />
           ) : safePlace.startsWith("dm:") ? (
             <ThreadView key={safePlace} threadId={safePlace.slice(3)} onMenu={() => setDrawer(true)} onPick={pick} back={() => pick(lastMsgList)} />
@@ -253,7 +256,7 @@ function Planner() {
           ) : safePlace === "routines" ? (
             <RoutinesView onMenu={() => setDrawer(true)} />
           ) : safePlace === "matrix" ? (
-            <MatrixView onMenu={() => setDrawer(true)} />
+            <MatrixView />
           ) : safePlace === "focus" ? (
             <FocusView onMenu={() => setDrawer(true)} />
           ) : (
@@ -263,10 +266,10 @@ function Planner() {
 
         {/* Phone: tab bar and add button */}
         <nav className="fixed inset-x-0 bottom-0 z-30 flex items-stretch justify-around border-t border-line bg-canvas/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">
-          <TabButton active={mode === "tasks"} label="Tasks" icon="tasks" onClick={() => pick(lastView)} />
+          <TabButton active={mode === "home"} label="Home" icon="home" onClick={() => pick("home")} />
           <TabButton active={onCalendar} label="Calendar" icon="calendar" onClick={() => pick("calendar")} />
-          <TabButton active={mode === "messages"} label="Messages" icon="chat" onClick={() => pick("messages")} badge={waiting} />
-          <TabButton active={mode === "crm"} label="Clients" icon="briefcase" onClick={() => pick(safeCrm)} />
+          <TabButton active={mode === "priorities"} label="Priorities" icon="grid" onClick={() => pick("matrix")} />
+          <TabButton active={mode === "crm" || mode === "tasks"} label="Projects" icon="briefcase" onClick={() => pick(safeCrm)} />
           <TabButton active={false} label="Settings" icon="settings" onClick={() => ui.openSettings()} />
         </nav>
         {/* Not on Messages, where it would sit over the conversation. "Add follow-up" is there instead. */}
@@ -285,8 +288,7 @@ function Planner() {
             <div className="anim-fade absolute inset-0 bg-[rgba(20,17,12,0.32)]" onClick={() => setDrawer(false)} />
             <div className="anim-drawer-right absolute inset-y-0 right-0 flex w-[280px] max-w-[85vw] flex-col bg-panel pt-[env(safe-area-inset-top)] shadow-[var(--shadow-float)]">
               <div className="flex items-center gap-2.5 px-5 pb-4 pt-5">
-                <Logo size={24} />
-                <span className="font-display text-[15px] font-semibold">Planner</span>
+                <span className="font-display text-[15px] font-semibold">{mode === "messages" ? "Messages" : "Projects"}</span>
               </div>
               <div className="min-h-0 flex-1">{nav}</div>
             </div>
@@ -358,7 +360,7 @@ function TabButton({
 }: {
   active: boolean;
   label: string;
-  icon: "calendar" | "tasks" | "chat" | "briefcase" | "settings";
+  icon: "calendar" | "home" | "grid" | "chat" | "briefcase" | "settings";
   onClick: () => void;
   badge?: number;
 }) {
