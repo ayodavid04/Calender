@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Planner v3</title>
+<title>Planner v3.1</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
@@ -201,6 +201,59 @@ h1 .clock { color: var(--faint); font-weight: 500; margin-left: 8px; }
 .ta.ph-text { color: var(--faint); }
 .caption { max-width: 300px; font-size: 13px; color: var(--muted); line-height: 19px; margin-top: 14px; text-align: center; }
 
+/* ---------- v3.1 additions ---------- */
+.panel h2.lbl { font-size: 13px; font-weight: 500; color: var(--muted); }
+.nowc { border-color: var(--accent); box-shadow: 0 0 0 3px var(--active); }
+.nowtime { font-size: 13px; font-weight: 600; color: var(--accent); }
+.nowtitle { font-size: 20px; line-height: 26px; font-weight: 600; margin-top: -4px; }
+.bar { height: 6px; border-radius: 9px; background: var(--raised); overflow: hidden; margin-top: 12px; }
+.bar i { display: block; height: 100%; background: var(--accent); border-radius: 9px; }
+.barmeta { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.tl { list-style: none; padding: 0 0 0 76px; position: relative; }
+.tl::before { content: ""; position: absolute; left: 61px; top: 8px; bottom: 8px; width: 2px; background: var(--rule); }
+.tl li { position: relative; padding: 6px 0; font-size: 13px; color: var(--muted); }
+.tl time { position: absolute; left: -76px; width: 46px; text-align: right; font-size: 12px; color: var(--faint); top: 7px; font-variant-numeric: tabular-nums; }
+.tl i { position: absolute; left: -19px; top: 12px; width: 8px; height: 8px; border-radius: 50%; border: 2px solid #c4622d; background: var(--surface); }
+.tl li.gap span { display: block; border: 1px dashed #9cc3f0; background: #f3f8ff; color: var(--accent); font-weight: 500; border-radius: 8px; padding: 5px 10px; }
+.tl li.gap i { border-color: var(--accent); }
+.also { border-top: 1px solid var(--rule); margin-top: 10px; padding-top: 8px; }
+.also p:last-child { display: flex; align-items: center; gap: 8px; font-size: 13px; padding-top: 4px; }
+.open { font-size: 13px; font-weight: 500; color: var(--accent); text-decoration: none; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin: -2px 0 12px; }
+.chips span { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 99px; background: var(--raised); color: var(--muted); }
+.chips span.on { background: var(--text); color: #fff; }
+.chips i { width: 7px; height: 7px; }
+.q4 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.q4 > div { border-radius: 10px; padding: 10px 12px; background: var(--raised); min-width: 0; }
+.q4 h3 { font-size: 12px; font-weight: 600; margin-bottom: 4px; display: flex; justify-content: space-between; }
+.q4 h3 span { color: var(--muted); font-weight: 500; }
+.q4 p { font-size: 13px; line-height: 18px; padding: 5px 0; border-top: 1px solid rgba(0,0,0,.05); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q4 p:first-of-type { border-top: 0; }
+.q4 p.none { color: var(--faint); }
+.q4 a { display: block; font-size: 12px; font-weight: 500; color: var(--accent); padding-top: 4px; }
+.gapc { border-color: #9cc3f0; background: linear-gradient(180deg, #eef5ff, #fff 70%); }
+.pct { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; }
+.desc { margin-top: 12px; font-size: 13.5px; line-height: 21px; color: var(--muted); }
+.iconbtn { display: inline-grid; place-items: center; min-width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--border); color: var(--muted); text-decoration: none; font-size: 14px; }
+.iconbtn.wide { padding: 0 10px; font-size: 12px; font-weight: 500; margin: 10px 0 4px; }
+.repoline { margin: 0 14px 8px; font-size: 12px; color: var(--muted); }
+.repoline b { color: var(--text); font-weight: 600; }
+.bar2 { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--rule); flex-wrap: wrap; }
+.bar2 .grow { flex: 1; }
+.nx { display: grid; grid-template-columns: 240px minmax(0, 1fr) 340px; grid-template-rows: minmax(0, 1fr); height: calc(100vh - 64px); }
+.nxparts { border-right: 1px solid var(--border); padding: 18px 12px; overflow: auto; }
+.nxparts .crumb { font-size: 12px; color: var(--muted); margin: 0 0 2px; }
+.nxparts .nav { height: 30px; font-size: 13px; }
+.nxfeed { overflow: auto; padding: 8px 32px 24px; border-right: 1px solid var(--border); }
+.repo { overflow: auto; padding: 18px 20px; background: var(--surface); }
+.repo h3 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 16px 0 8px; }
+.repo h3:first-child { margin-top: 0; }
+.repo p { font-size: 13px; color: var(--muted); line-height: 19px; }
+.tree, .md { font: 12px/18px ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--raised); border-radius: 10px; padding: 10px 12px; white-space: pre; overflow: auto; color: var(--text); margin: 0; }
+.tree em { color: var(--faint); font-style: normal; }
+.repo pre { margin-top: 10px; }
+
 /* ---------- mockup page chrome ---------- */
 .switch { position: fixed; right: 16px; bottom: 16px; z-index: 9; display: flex; gap: 4px; background: var(--text); padding: 4px; border-radius: 12px; }
 .switch a { color: #c9d3df; text-decoration: none; font-size: 12px; font-weight: 500; padding: 6px 10px; border-radius: 8px; }
@@ -270,45 +323,49 @@ h1 .clock { color: var(--faint); font-weight: 500; margin-left: 8px; }
 
         <div class="grid2">
           <div class="col">
-            <section class="panel">
-              <header><h2>Today</h2><span class="meta">8 blocks, 2 left that matter</span></header>
-              <div class="nowtag" style="--x: 66.8%">Now 6:41</div>
-              <div class="strip">
-                <span class="past" style="left:3.1%;width:6.3%" title="Job applications 8:30">Jobs</span>
-                <span class="past" style="left:9.4%;width:3.1%" title="Breakfast 9:30"></span>
-                <span class="past" style="left:12.5%;width:12.5%">Travinyx</span>
-                <span class="past" style="left:25%;width:3.1%" title="Lunch 12:00"></span>
-                <span class="past" style="left:43.75%;width:9.4%">AdventureWorks</span>
-                <span class="past" style="left:53.1%;width:4.7%" title="Trading 4:30"></span>
-                <span class="big" style="left:59.4%;width:7.8%">Gym C</span>
-                <span class="blk" style="left:68.75%;width:4.7%" title="Dinner 7:00"></span>
-                <span class="blk" style="left:75%;width:3.1%" title="Reading 8:00"></span>
-                <span class="free" style="left:78.1%;width:12.5%">Free 2h</span>
-                <span class="blk" style="left:90.6%;width:1.6%" title="Night check 10:30"></span>
-                <span class="blk" style="left:93.75%;width:1.1%" title="Phone out 11:00"></span>
-                <span class="now" style="left:66.8%"></span>
-              </div>
-              <div class="hours"><span>8am</span><span>10</span><span>12pm</span><span>2</span><span>4</span><span>6</span><span>8</span><span>10</span><span>12am</span></div>
-
-              <div style="margin-top:14px">
-                <div class="row"><div class="when"><b>7:00</b>pm</div><div class="what"><b>Dinner</b></div><span class="meta">45m</span></div>
-                <div class="row dim"><div class="when"><b>8:00</b>pm</div><div class="what"><b>Reading: 10 pages</b></div><span class="meta">30m</span></div>
-                <div class="row gap"><div class="when"><b>8:30</b>pm</div><div class="what"><b>Free until 10:30</b><span>25 min on MS 0.1 Run the setup script? It's on today with no time set.</span></div><button class="btn s p">Start 25 min</button><button class="btn s">Not today</button></div>
-                <div class="row dim"><div class="when"><b>10:30</b>pm</div><div class="what"><b>Night check, then phone out</b><span>The day's journal opens here</span></div><span class="tag ai">Journal</span></div>
-              </div>
+            <section class="panel nowc">
+              <header><h2 class="lbl">Now</h2><span class="nowtime">5:30pm to 6:45pm</span></header>
+              <p class="nowtitle">Gym C: chest + back (growth)</p>
+              <p class="meta">75 Hard</p>
+              <div class="bar"><i style="width:85%"></i></div>
+              <div class="barmeta"><span>Started 1h 11m ago</span><span>4m left</span></div>
+              <div class="acts"><button class="btn s p">Done</button><button class="btn s">Not done, move it</button></div>
             </section>
 
             <section class="panel">
-              <header><h2>Priorities</h2><span class="meta">top of each box, the rest is on Priorities</span></header>
-              <div class="q">
-                <div><h3 style="color:var(--bad)">Do now <span class="meta">4</span></h3><p>MS 0.1 Run the setup script</p><p>Made Tech: SC answer to the recruiter</p></div>
-                <div><h3 style="color:var(--accent)">Plan it <span class="meta">19</span></h3><p>Made Tech prep: STAR stories out loud</p><p>AW 1.2 Draw how the data moves</p></div>
+              <header><h2>Rest of today</h2><span class="meta">▸ Earlier: 6 blocks</span></header>
+              <ol class="tl">
+                <li><time>7:00pm</time><i></i><span>Dinner</span></li>
+                <li><time>8:00pm</time><i></i><span>Reading: 10 pages</span></li>
+                <li class="gap"><time>8:30pm</time><i></i><span>Free until 10:30pm</span></li>
+                <li><time>10:30pm</time><i></i><span>Night check</span></li>
+                <li><time>11:00pm</time><i></i><span>Phone out of the bedroom, bed by 23:30</span></li>
+              </ol>
+              <div class="also"><p class="meta">Also today, no time set</p><p><span class="rd" style="background:#3a8fb7;width:7px;height:7px"></span>MS 0.1 Run the setup script</p></div>
+            </section>
+
+            <section class="panel">
+              <header><h2>Priorities</h2><a class="open" href="#">Open Priorities</a></header>
+              <div class="chips"><span class="on">Everything</span><span><i class="rd" style="background:#3a8fb7"></i>Career</span><span><i class="rd" style="background:#2f5bd8"></i>Travinyx</span><span><i class="rd" style="background:#d9480f"></i>75 Hard</span><span><i class="sq" style="background:#7a4fc9"></i>Kash Motors</span><span><i class="sq" style="background:#c98219"></i>AdventureWorks</span><span>+3</span></div>
+              <div class="q4">
+                <div><h3 style="color:var(--bad)">Do now <span>4</span></h3><p>MS 0.1 Run the setup script</p><p>Made Tech: SC answer to the recruiter</p><p>Social media content: Travinyx + Nestor</p><a>+1 more</a></div>
+                <div><h3 style="color:var(--accent)">Plan it <span>19</span></h3><p>Made Tech prep: STAR stories out loud</p><p>AW 1.2 Draw how the data moves</p><p>Agreement and data processing signed</p><a>+16 more</a></div>
+                <div><h3 style="color:var(--warn)">Quick, or hand off <span>0</span></h3><p class="none">Nothing here</p></div>
+                <div><h3 style="color:var(--muted)">Later, or drop it <span>48</span></h3><p>Ask Nestor about the 24 numbered photos</p><p>Bing Webmaster Tools</p><p>Supabase Pro once he pays</p><a>+45 more</a></div>
               </div>
+              <p class="meta" style="margin-top:10px">The top 3 in each box. Pick a list or project to see just its ones, or open Priorities for all of them.</p>
             </section>
           </div>
 
           <aside class="rail">
-            <h2 class="out">Coming up</h2>
+            <section class="panel gapc">
+              <header><h2 class="lbl">You've got a gap</h2><span class="nowtime">8:30pm to 10:30pm</span></header>
+              <p class="nowtitle" style="font-size:16px;line-height:22px">25 minutes on MS 0.1 Run the setup script?</p>
+              <p class="meta" style="font-size:13px;margin-top:4px">It's on today with no time set. Even part of it counts.</p>
+              <div class="acts"><button class="btn s p">Start 25 min</button><button class="btn s">Something else</button><button class="btn s">Not today</button></div>
+            </section>
+
+            <h2 class="out" style="margin-top:16px">Coming up</h2>
             <section class="panel" style="padding-top:4px;padding-bottom:4px">
               <div class="row"><div class="when"><b>10:00</b>Wed</div><div class="what"><b>SC clearance answer</b><span>Made Tech, to the recruiter</span></div></div>
               <div class="row"><div class="when"><b>5:00</b>Mon</div><div class="what"><b>STAR stories out loud</b><span>Interview prep, 90 min</span></div></div>
@@ -316,11 +373,11 @@ h1 .clock { color: var(--faint); font-weight: 500; margin-left: 8px; }
               <div class="row"><div class="when"><b>1 Dec</b></div><div class="what"><b>Merseyside due</b><span>Project, stage 0 of 10</span></div><span class="sq" style="background:#2f8f7a"></span></div>
             </section>
 
-            <h2 class="out">Tonight</h2>
-            <section class="panel">
-              <p class="meta" style="margin-bottom:8px">A few lines on how today went. Claude writes it up for the next agent, your words stay as they are.</p>
-              <div class="journal-in">How was today?</div>
-              <div class="feel"><span>Good</span><span class="on">Okay</span><span>Stuck</span><span>Drained</span></div>
+            <h2 class="out" style="margin-top:16px">Next step on each project</h2>
+            <section class="panel" style="padding-top:4px;padding-bottom:4px">
+              <div class="row"><span class="sq" style="background:#7a4fc9"></span><div class="what"><b>Agreement and data processing signed</b><span>Kash Motors</span></div><span class="meta">›</span></div>
+              <div class="row"><span class="sq" style="background:#2f8f7a"></span><div class="what"><b>MS 0.1 Run the setup script</b><span>Merseyside, stage 0. Set up</span></div><span class="meta">›</span></div>
+              <div class="row"><span class="sq" style="background:#c98219"></span><div class="what"><b>AW 1.2 Draw how the data moves</b><span>AdventureWorks, 1. Plan it</span></div><span class="meta">›</span></div>
             </section>
           </aside>
         </div>
@@ -444,7 +501,13 @@ h1 .clock { color: var(--faint); font-weight: 500; margin-left: 8px; }
       <div class="proj">
         <div class="projmain">
           <h1>AdventureWorks ERP warehouse</h1>
-          <div class="pmeta"><span class="sq" style="background:#c98219;width:11px;height:11px"></span><span class="tag" style="background:#fbf1e0;color:#8a5a00">Personal project</span><span>Kanban</span><span>4 of 29 done, 14%</span><span>Career space</span><span>C:\dev\adventureworks-erp</span></div>
+          <div class="pmeta"><span class="sq" style="background:#c98219;width:11px;height:11px"></span><span class="tag" style="background:#fbf1e0;color:#8a5a00">Personal project</span><span>Kanban</span><span>Started yesterday</span><span>Career space</span><span>C:\dev\adventureworks-erp</span></div>
+
+          <section class="panel" style="margin-top:16px">
+            <div style="display:flex;align-items:baseline;gap:10px"><span class="pct">14%</span><span class="meta" style="font-size:13px">4 of 29 to-dos done</span></div>
+            <div class="bar" style="margin-top:10px"><i style="width:14%"></i></div>
+            <p class="desc">There's a pretend company system (an ERP) running on your laptop. It has orders, customers and products. Your job: copy its data into your own database, clean it, build reporting tables, and answer 5 business questions with it. Do the tasks in number order, one at a time.</p>
+          </section>
 
           <div class="parts">
             <div><i><em style="width:100%"></em></i>0. Set up</div>
@@ -470,12 +533,16 @@ h1 .clock { color: var(--faint); font-weight: 500; margin-left: 8px; }
             <div class="lane"><h3>Doing <span>0</span></h3><p class="meta" style="padding:4px">Drag a to-do here when you start it. Notes you write while it's here link to it.</p></div>
             <div class="lane"><h3>Done <span>0</span></h3></div>
           </div>
-          <p class="meta" style="margin-top:12px">Finish a part's to-dos and its bar above fills. The whole project's % is made of the parts.</p>
+          <p class="meta" style="margin-top:12px">Finish a part's to-dos and its bar above fills. The project's % is made of the parts.</p>
         </div>
 
         <aside class="pnotes">
           <div class="head">
-            <h2 style="font-size:15px">Notes on this project</h2>
+            <div style="display:flex;align-items:center;gap:8px">
+              <h2 style="font-size:15px;flex:1">Notes on this project</h2>
+              <a class="iconbtn" href="#notes" title="Open the notes full size">⤢</a>
+              <a class="iconbtn" title="Fold the notes away">»</a>
+            </div>
             <div class="tabs" style="margin-top:10px"><span class="on">This part</span><span>All 6</span><span>Decisions 1</span></div>
           </div>
           <div class="list">
@@ -483,10 +550,83 @@ h1 .clock { color: var(--faint); font-weight: 500; margin-left: 8px; }
             <div class="post"><span class="av ai">C</span><div><div class="who"><b>Claude</b><span class="tag ai">Agent</span><time>5:02pm</time></div><p class="body">For 3.1: start with the 12 tables from your DBeaver note, not all 68.</p></div></div>
             <div class="post"><span class="av">D</span><div><div class="who"><b>You</b><span class="tag">Evidence</span><time>Mon</time></div><div class="img" style="height:80px;margin-top:6px"><i class="h"></i><i></i><i></i><i></i><i></i><i></i></div><p class="body" style="margin-top:6px">68 tables, about 12 matter</p></div></div>
           </div>
+          <p class="repoline">Also written to <b>notes/</b> in the repo, so Claude in Cursor reads them</p>
           <div class="composer">
             <div class="in" style="min-height:44px">Note on 3. Build the warehouse...</div>
-            <div class="bar"><span class="kind on">Note</span><span class="kind">Decision</span><span class="kind">Evidence</span><span class="grow"></span><i data-i="image" data-s="17" style="color:var(--muted)"></i><button class="btn s p">Post</button></div>
+            <div class="bar2"><span class="kind on">Note</span><span class="kind">Decision</span><span class="kind">Evidence</span><span class="grow"></span><i data-i="image" data-s="17" style="color:var(--muted)"></i><button class="btn s p">Post</button></div>
           </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 3b. PROJECT NOTES OPENED OUT ============ -->
+<section class="screen" id="notes">
+  <div class="app">
+    <div data-side="notes"></div>
+    <div class="main">
+      <div data-top></div>
+      <div class="nx">
+        <nav class="nxparts">
+          <p class="crumb">AdventureWorks ERP warehouse</p>
+          <h1 style="font-size:20px">Notes</h1>
+          <a class="iconbtn wide" href="#proj">« Back to the board</a>
+          <div class="sec" style="margin-left:0">Show</div>
+          <a class="nav on">All notes<span class="n">6</span></a>
+          <a class="nav">Decisions<span class="n">1</span></a>
+          <a class="nav">Evidence<span class="n">1</span></a>
+          <a class="nav">Your sessions<span class="n">2</span></a>
+          <a class="nav">Claude<span class="n">2</span></a>
+          <div class="sec" style="margin-left:0">By part</div>
+          <a class="nav">0. Set up<span class="n">2</span></a>
+          <a class="nav">1. Plan it<span class="n">2</span></a>
+          <a class="nav">2. Get to know the ERP<span class="n">1</span></a>
+          <a class="nav">3. Build the warehouse<span class="n">1</span></a>
+          <a class="nav" style="color:var(--faint)">4 to 10<span class="n">0</span></a>
+        </nav>
+
+        <div class="nxfeed">
+          <div class="day">3. Build the warehouse</div>
+          <div class="post"><span class="av ai">C</span><div><div class="who"><b>Claude</b><span class="tag ai">Agent note</span><time>Today 5:02pm</time></div><p class="body">For 3.1: start with the 12 tables from your DBeaver note, not all 68.</p></div></div>
+
+          <div class="day">1. Plan it</div>
+          <div class="post"><span class="av">D</span><div><div class="who"><b>You</b><span class="tag green">Decision</span><time>Today 5:10pm</time></div><div class="card decision"><h4>Questions before tables</h4><p>Write the 5 business questions (1.1) before drawing the data model (1.2). Why: the model only has to answer those, so it stays small.</p></div></div></div>
+
+          <div class="day">0. Set up</div>
+          <div class="post"><span class="av">D</span><div>
+            <div class="who"><b>You</b><span class="tag blue">Session</span><time>Today 4:35pm</time><span class="tag warn">Stuck, then okay</span></div>
+            <p class="body">got the repo made finally. env file was being a pain for like 40 mins cos the docker port was already taken by the kash office thing. felt dumb but sorted it. tired now, didnt start 1.1</p>
+            <div class="tidy"><small>CLAUDE'S WRITE-UP, FOR THE NEXT AGENT</small>Made the GitHub repo (AW 0.2). Lost about 40 minutes to a port clash with the Kash office setup. Fixed, but he finished tired. AW 1.1 not started. Start there next time, fresh.</div>
+            <span class="link"><span class="sq" style="background:#c98219"></span>AW 0.2 Make the GitHub repo</span>
+          </div></div>
+        </div>
+
+        <aside class="repo">
+          <h3>In your repo</h3>
+          <p>The planner writes every note into the project's folder as you post it. You never write anything twice, and Claude in Cursor reads these before it starts work.</p>
+          <pre class="tree">adventureworks-erp/
+└ notes/
+  ├ README.md       <em>what's in here</em>
+  ├ decisions.md    <em>every decision + why</em>
+  ├ 0-set-up.md
+  ├ 1-plan-it.md
+  ├ 2-get-to-know-the-erp.md
+  ├ 3-build-the-warehouse.md
+  └ images/
+    └ 2026-11-23-dbeaver.png</pre>
+          <h3>0-set-up.md looks like</h3>
+          <pre class="md">## Tue 24 Nov, 4:35pm
+Session · AW 0.2 Make the GitHub repo
+Feeling: stuck, then okay
+
+**David:** got the repo made finally.
+env file was being a pain for like
+40 mins cos the docker port...
+
+**Claude's write-up:** Made the GitHub
+repo (AW 0.2). Lost about 40 minutes
+to a port clash...</pre>
         </aside>
       </div>
     </div>
@@ -536,7 +676,7 @@ h1 .clock { color: var(--faint); font-weight: 500; margin-left: 8px; }
 </section>
 
 <nav class="switch">
-  <a href="#home">Home</a><a href="#space">A space</a><a href="#proj">Project</a><a href="#journal">Journal</a>
+  <a href="#home">Home</a><a href="#space">A space</a><a href="#proj">Project</a><a href="#notes">Project notes</a><a href="#journal">Journal</a>
 </nav>
 
 <script>
@@ -558,7 +698,8 @@ document.querySelectorAll('[data-side]').forEach((slot) => {
   slot.replaceWith(document.getElementById('sidebar').content.cloneNode(true));
   const side = [...document.querySelectorAll('.side')].pop();
   side.querySelectorAll(`[data-k="${k}"]`).forEach((a) => a.classList.add('on'));
-  if (k !== 'proj') side.querySelector('.aw').style.display = 'none', side.querySelector('[data-k="proj-top"] .chev').textContent = '▸';
+  if (k === 'notes') side.querySelector('[data-k="proj-top"]').classList.add('on');
+  else if (k !== 'proj') side.querySelector('.aw').style.display = 'none', side.querySelector('[data-k="proj-top"] .chev').textContent = '▸';
 });
 document.querySelectorAll('[data-top]').forEach((slot) => slot.replaceWith(document.getElementById('topbar').content.cloneNode(true)));
 document.querySelectorAll('i[data-i]').forEach((i) => { i.outerHTML = svg(i.dataset.i, +(i.dataset.s || 17)).replace('<svg', `<svg style="${i.getAttribute('style') || ''}"`); });
