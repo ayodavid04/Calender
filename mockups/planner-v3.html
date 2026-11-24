@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planner v3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Planner v3 mockup. The look is taken from the Kryson CRM home David liked:
+   Inter, a near-white ground, white panels on 1px rules, a 232px labelled sidebar and a 64px top bar,
+   one blue for the selected thing and the primary button. Static picture, not the app. */
+:root {
+  --ground: #f9fbfd; --surface: #fff; --raised: #f2f5f9; --active: #e3eefc; --active-ink: #102239;
+  --sidebar: #f4f7fb; --border: #dfe3e8; --rule: #eef1f4; --control: #d0d6de;
+  --text: #0e1a2b; --muted: #5d6877; --faint: #8a94a1;
+  --accent: #1779e1; --primary: #136ad0;
+  --good: #23824f; --good-bg: #e3f6ea; --bad: #c4242a; --bad-bg: #fdeceb; --warn: #9a5b00; --warn-bg: #fff4dc;
+  --agent: #6c4fd0; --agent-bg: #f1edfd;
+  --radius: 14px; --r-sm: 8px;
+}
+* { box-sizing: border-box; margin: 0; }
+body { font: 14px/20px "Inter", system-ui, sans-serif; color: var(--text); background: var(--ground); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.screen { display: none; }
+.screen.on { display: block; }
+
+/* ---------- shell ---------- */
+.app { display: grid; grid-template-columns: 232px minmax(0, 1fr); height: 100vh; }
+.side { background: var(--sidebar); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 0 10px 12px; overflow: hidden; }
+.brand { height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 10px; margin: 0 -10px 8px; border-bottom: 1px solid var(--border); font-weight: 600; font-size: 15px; }
+.brand b { width: 26px; height: 26px; border-radius: 8px; background: var(--text); color: #fff; display: grid; place-items: center; font-size: 13px; }
+.nav { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: var(--r-sm); color: var(--text); white-space: nowrap; overflow: hidden; }
+.nav svg { color: var(--muted); flex: none; }
+.nav.on { background: var(--active); color: var(--active-ink); font-weight: 500; }
+.nav.on svg { color: var(--accent); }
+.nav .n { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.nav .pill { margin-left: auto; font-size: 11px; font-weight: 600; background: var(--accent); color: #fff; border-radius: 99px; padding: 0 7px; line-height: 18px; }
+.nav .t { overflow: hidden; text-overflow: ellipsis; }
+.sec { display: flex; align-items: center; justify-content: space-between; margin: 16px 10px 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.sec svg { color: var(--faint); }
+.sq { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.rd { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.chev { width: 14px; flex: none; color: var(--faint); font-size: 10px; text-align: center; margin-right: -4px; }
+.sub-nav { margin-left: 22px; border-left: 1px solid var(--border); padding-left: 6px; }
+.sub-nav .nav { height: 28px; font-size: 13px; color: var(--muted); }
+.sub-nav .nav.on { color: var(--active-ink); }
+.mini { width: 26px; height: 4px; border-radius: 9px; background: var(--rule); margin-left: auto; flex: none; overflow: hidden; }
+.mini i { display: block; height: 100%; background: var(--good); }
+.side .bottom { margin-top: auto; display: grid; gap: 2px; }
+.sync { display: flex; align-items: center; gap: 8px; padding: 6px 10px 0; font-size: 12px; color: var(--muted); }
+.sync i { width: 7px; height: 7px; border-radius: 50%; background: var(--good); }
+.me { display: flex; align-items: center; gap: 10px; padding: 10px 10px 0; margin-top: 6px; border-top: 1px solid var(--border); }
+.av { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #dfe9f7; color: #132e50; font-size: 12px; font-weight: 600; flex: none; }
+.av.ai { background: var(--agent-bg); color: var(--agent); }
+
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.top { height: 64px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 28px; border-bottom: 1px solid var(--border); }
+.search { flex: 1; max-width: 460px; height: 36px; border: 1px solid var(--control); border-radius: 10px; background: var(--surface); display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; color: var(--faint); }
+.search kbd { margin-left: auto; font: 12px Inter; color: var(--muted); background: var(--raised); border-radius: 6px; padding: 1px 6px; }
+.top .grow { flex: 1; }
+.btn { height: 36px; display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; border: 1px solid var(--control); border-radius: 10px; background: var(--surface); font-weight: 500; white-space: nowrap; }
+.btn.p { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn.s { height: 30px; padding: 0 10px; font-size: 13px; border-radius: 8px; }
+.canvas { flex: 1; overflow: auto; padding: 24px 28px 40px; }
+h1 { font-size: 24px; line-height: 30px; font-weight: 600; letter-spacing: -0.01em; }
+h1 .clock { color: var(--faint); font-weight: 500; margin-left: 8px; }
+.lede { margin-top: 4px; color: var(--muted); font-size: 14px; }
+.lede b { color: var(--text); font-weight: 500; }
+.lede a { color: var(--accent); text-decoration: none; font-weight: 500; }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 20px; min-width: 0; }
+.panel > header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.panel h2 { font-size: 16px; font-weight: 600; }
+.meta { font-size: 12px; color: var(--muted); }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) 368px; gap: 16px; align-items: start; margin-top: 20px; }
+.col { display: grid; gap: 16px; min-width: 0; }
+.rail h2.out { font-size: 16px; font-weight: 600; margin: 0 0 8px; }
+.rail .panel + h2.out { margin-top: 16px; }
+
+/* ---------- home: the day strip ---------- */
+.strip { position: relative; height: 46px; border-radius: 10px; background: var(--raised); display: flex; overflow: hidden; }
+.strip span { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 8px; font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; border-right: 2px solid var(--surface); }
+.strip .past { background: #dfe5ec; color: var(--muted); }
+.strip .blk { background: #cfe2fa; color: #0f3a69; }
+.strip .big { background: var(--primary); color: #fff; }
+.strip .free { background: repeating-linear-gradient(135deg, #fff 0 6px, #f3f7fc 6px 12px); color: var(--accent); border: 1px dashed #9cc3f0; }
+.strip .now { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--bad); border: 0; padding: 0; }
+.hours { display: flex; justify-content: space-between; font-size: 11px; color: var(--faint); margin-top: 6px; font-variant-numeric: tabular-nums; }
+.nowtag { font-size: 11px; color: var(--bad); font-weight: 600; margin-bottom: 4px; padding-left: calc(var(--x) - 20px); }
+.row { display: flex; align-items: center; gap: 12px; min-height: 48px; border-top: 1px solid var(--rule); }
+.row:first-child { border-top: 0; }
+.row .when { width: 64px; flex: none; font-size: 12px; color: var(--muted); line-height: 16px; font-variant-numeric: tabular-nums; }
+.row .when b { display: block; color: var(--text); font-weight: 500; font-size: 14px; line-height: 20px; }
+.row .what { flex: 1; min-width: 0; }
+.row .what b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .what span { display: block; font-size: 12px; color: var(--muted); line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.dim .what b { color: var(--muted); font-weight: 400; }
+.row.gap { background: #f6faff; margin: 0 -20px; padding: 0 20px; border-top: 1px dashed #b9d4f3; }
+.row.gap .what b { color: var(--accent); }
+.tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--raised); color: var(--muted); white-space: nowrap; }
+.tag.red { background: var(--bad-bg); color: var(--bad); }
+.tag.green { background: var(--good-bg); color: var(--good); }
+.tag.blue { background: var(--active); color: #0f4a8a; }
+.tag.ai { background: var(--agent-bg); color: var(--agent); }
+.tag.warn { background: var(--warn-bg); color: var(--warn); }
+.q { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.q > div { border-radius: 10px; padding: 10px 12px; background: var(--raised); }
+.q h3 { font-size: 12px; font-weight: 600; margin-bottom: 6px; display: flex; justify-content: space-between; }
+.q p { font-size: 13px; line-height: 18px; padding: 4px 0; border-top: 1px solid rgba(0,0,0,.05); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q p:first-of-type { border-top: 0; }
+.journal-in { border: 1px dashed var(--control); border-radius: 10px; padding: 10px 12px; color: var(--faint); font-size: 13px; min-height: 64px; }
+.feel { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.feel span { font-size: 12px; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--control); color: var(--muted); }
+.feel span.on { border-color: var(--accent); background: var(--active); color: #0f4a8a; font-weight: 500; }
+
+/* ---------- a space: the feed ---------- */
+.space { display: grid; grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: minmax(0, 1fr); height: calc(100vh - 64px); }
+.feedcol { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--border); }
+.feedhead { padding: 18px 28px 0; border-bottom: 1px solid var(--border); }
+.tabs { display: flex; gap: 20px; margin-top: 14px; }
+.tabs span { padding-bottom: 10px; font-size: 13px; font-weight: 500; color: var(--muted); border-bottom: 2px solid transparent; }
+.tabs span.on { color: var(--text); border-color: var(--text); }
+.feed { flex: 1; overflow: auto; padding: 8px 28px 16px; }
+.day { display: flex; align-items: center; gap: 12px; margin: 14px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.day::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+.post { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 12px; padding: 10px 0; }
+.post .av { width: 32px; height: 32px; }
+.who { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.who b { font-weight: 600; }
+.who time { font-size: 12px; color: var(--faint); }
+.body { margin-top: 3px; line-height: 21px; }
+.link { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 3px 8px; background: var(--surface); }
+.link .sq { width: 8px; height: 8px; }
+.tidy { margin-top: 8px; border-left: 3px solid var(--agent); background: #faf8ff; border-radius: 0 10px 10px 0; padding: 8px 12px; font-size: 13px; line-height: 19px; color: #2c2547; }
+.tidy small { display: block; font-size: 11px; font-weight: 600; color: var(--agent); margin-bottom: 2px; letter-spacing: .01em; }
+.card { margin-top: 8px; border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; background: var(--surface); }
+.card.decision { border-left: 3px solid var(--good); }
+.card h4 { font-size: 14px; font-weight: 600; }
+.card p { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.shot { margin-top: 8px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 12px; align-items: start; }
+.img { height: 124px; border-radius: 10px; border: 1px solid var(--border); background: #1e2430; padding: 8px; display: grid; gap: 4px; align-content: start; overflow: hidden; }
+.img i { display: block; height: 7px; border-radius: 3px; background: #3a4456; }
+.img i.h { background: #f5b84a; width: 60%; }
+.img i:nth-child(3n) { width: 70%; } .img i:nth-child(4n) { width: 85%; } .img i:nth-child(5n) { width: 45%; }
+.composer { margin: 0 28px 20px; border: 1px solid var(--control); border-radius: 14px; background: var(--surface); box-shadow: 0 4px 16px rgba(14,26,43,.05); }
+.composer .in { padding: 12px 14px 6px; color: var(--faint); min-height: 52px; }
+.composer .bar { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--rule); flex-wrap: wrap; }
+.kind { font-size: 12px; padding: 3px 10px; border-radius: 99px; background: var(--raised); color: var(--muted); font-weight: 500; }
+.kind.on { background: var(--text); color: #fff; }
+.composer .bar .grow { flex: 1; }
+.ctx { padding: 20px; overflow: auto; background: var(--surface); }
+.ctx h3 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 18px 0 8px; text-transform: uppercase; letter-spacing: .06em; }
+.ctx h3:first-child { margin-top: 0; }
+.ctx .item { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--rule); font-size: 13px; }
+.ctx .item:first-of-type { border-top: 0; }
+.ctx .item > span:last-child { color: var(--muted); font-size: 12px; margin-left: auto; }
+.ctx p { font-size: 13px; color: var(--muted); line-height: 19px; }
+.web { position: relative; height: 150px; border-radius: 12px; background: var(--raised); margin-top: 4px; overflow: hidden; }
+.web b { position: absolute; font-size: 11px; font-weight: 500; background: var(--surface); border: 1px solid var(--border); border-radius: 99px; padding: 2px 8px; white-space: nowrap; }
+.web svg { position: absolute; inset: 0; }
+
+/* ---------- project ---------- */
+.proj { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: minmax(0, 1fr); height: calc(100vh - 64px); }
+.projmain { overflow: auto; padding: 20px 28px 32px; border-right: 1px solid var(--border); }
+.pmeta { display: flex; align-items: center; gap: 12px; margin-top: 6px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+.parts { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 4px; margin-top: 18px; }
+.parts div { font-size: 11px; color: var(--muted); line-height: 14px; }
+.parts div i { display: block; height: 6px; border-radius: 4px; background: var(--rule); margin-bottom: 6px; overflow: hidden; }
+.parts div i em { display: block; height: 100%; background: var(--good); }
+.parts div.on { color: var(--text); font-weight: 600; }
+.parts div.on i { outline: 2px solid var(--accent); outline-offset: 1px; }
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.lane { background: var(--raised); border-radius: 12px; padding: 10px; display: grid; gap: 8px; align-content: start; min-height: 240px; }
+.lane h3 { font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; padding: 2px 2px 0; }
+.lane h3 span { color: var(--muted); font-weight: 500; }
+.tk { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; }
+.tk b { display: block; font-weight: 500; font-size: 13px; line-height: 18px; }
+.tk span { display: flex; gap: 8px; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.tk.doing { border-color: var(--accent); box-shadow: 0 0 0 3px var(--active); }
+.pnotes { display: flex; flex-direction: column; min-height: 0; background: var(--surface); }
+.pnotes .head { padding: 16px 18px 10px; border-bottom: 1px solid var(--rule); }
+.pnotes .list { flex: 1; overflow: auto; padding: 4px 18px; }
+.pnotes .post { grid-template-columns: 26px minmax(0, 1fr); gap: 10px; }
+.pnotes .post .av { width: 26px; height: 26px; font-size: 11px; }
+.pnotes .body { font-size: 13px; line-height: 19px; }
+.pnotes .composer { margin: 0 14px 14px; }
+
+/* ---------- journal (phones) ---------- */
+.phones { display: flex; justify-content: center; gap: 40px; padding: 36px 20px; }
+.phone { width: 330px; height: 690px; border-radius: 44px; background: #0d1117; padding: 12px; box-shadow: 0 20px 50px rgba(14,26,43,.18); flex: none; }
+.ph { height: 100%; border-radius: 34px; background: var(--ground); overflow: hidden; display: flex; flex-direction: column; }
+.ph .st { height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 26px; font-size: 13px; font-weight: 600; }
+.ph .pc { flex: 1; padding: 6px 16px; display: flex; flex-direction: column; gap: 12px; }
+.sheet { background: var(--surface); border-radius: 22px 22px 0 0; margin: auto 0 0; padding: 18px 18px 26px; box-shadow: 0 -8px 30px rgba(14,26,43,.12); }
+.sheet h2 { font-size: 18px; line-height: 24px; }
+.dim-bg { flex: 1; display: flex; flex-direction: column; background: rgba(14,26,43,.32); margin: -6px -16px 0; padding: 0; }
+.big2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.big2 .btn { justify-content: center; height: 42px; }
+.ta { margin-top: 12px; border: 1px solid var(--control); border-radius: 12px; padding: 10px 12px; font-size: 14px; line-height: 20px; min-height: 66px; }
+.ta.ph-text { color: var(--faint); }
+.caption { max-width: 300px; font-size: 13px; color: var(--muted); line-height: 19px; margin-top: 14px; text-align: center; }
+
+/* ---------- mockup page chrome ---------- */
+.switch { position: fixed; right: 16px; bottom: 16px; z-index: 9; display: flex; gap: 4px; background: var(--text); padding: 4px; border-radius: 12px; }
+.switch a { color: #c9d3df; text-decoration: none; font-size: 12px; font-weight: 500; padding: 6px 10px; border-radius: 8px; }
+.switch a.on { background: #fff; color: var(--text); }
+.snap .switch { display: none; }
+@media (max-width: 1180px) { .grid2 { grid-template-columns: 1fr; } .space, .proj { grid-template-columns: 1fr; } .ctx, .pnotes { display: none; } }
+</style>
+</head>
+<body>
+
+<!-- The sidebar, the same on every desktop screen. Projects open to their parts; Spaces are the old lists. -->
+<template id="sidebar">
+  <aside class="side">
+    <div class="brand"><b>D</b>David's planner</div>
+    <a class="nav" data-k="home"><i data-i="home"></i>Home</a>
+    <a class="nav" data-k="cal"><i data-i="cal"></i>Calendar</a>
+    <a class="nav" data-k="prio"><i data-i="grid"></i>Priorities<span class="n">13</span></a>
+
+    <div class="sec">Projects <i data-i="plus" data-s="14"></i></div>
+    <a class="nav"><span class="chev">▾</span><i data-i="user" data-s="15"></i><span class="t">Kash Motors</span><span class="n">14</span></a>
+    <div class="sub-nav"><a class="nav"><span class="sq" style="background:#7a4fc9"></span><span class="t">Website, office, booking</span></a></div>
+    <a class="nav"><span class="chev">▸</span><span class="sq" style="background:#2f8f7a"></span><span class="t">Merseyside crime data</span><span class="n">26</span></a>
+    <a class="nav" data-k="proj-top"><span class="chev">▾</span><span class="sq" style="background:#c98219"></span><span class="t">AdventureWorks ERP</span><span class="n">25</span></a>
+    <div class="sub-nav aw">
+      <a class="nav"><span class="t">0. Set up</span><span class="mini"><i style="width:100%"></i></span></a>
+      <a class="nav"><span class="t">1. Plan it</span><span class="mini"><i style="width:50%"></i></span></a>
+      <a class="nav"><span class="t">2. Get to know the ERP</span><span class="mini"><i style="width:0"></i></span></a>
+      <a class="nav" data-k="proj"><span class="t">3. Build the warehouse</span><span class="mini"><i style="width:0"></i></span></a>
+      <a class="nav"><span class="t">4. Copy the data in</span><span class="mini"><i style="width:0"></i></span></a>
+      <a class="nav" style="color:var(--faint)"><span class="t">+ 6 more parts</span></a>
+    </div>
+
+    <div class="sec">Spaces <i data-i="plus" data-s="14"></i></div>
+    <a class="nav" data-k="space"><span class="rd" style="background:#3a8fb7"></span>Career<span class="pill">2</span></a>
+    <a class="nav"><span class="rd" style="background:#2f5bd8"></span>Travinyx</a>
+    <a class="nav"><span class="rd" style="background:#d9480f"></span>75 Hard</a>
+    <a class="nav"><span class="rd" style="background:#c4622d"></span>Trading</a>
+    <a class="nav"><span class="rd" style="background:#4f9a55"></span>Personal</a>
+
+    <div class="bottom">
+      <a class="nav" data-k="journal"><i data-i="book"></i>Journal</a>
+      <a class="nav"><i data-i="gear"></i>Settings</a>
+      <div class="sync"><i></i>Synced at 6:41pm</div>
+      <div class="me"><span class="av">D</span><div>David<div class="meta">Laptop and phone</div></div></div>
+    </div>
+  </aside>
+</template>
+
+<template id="topbar">
+  <header class="top">
+    <div class="search"><i data-i="search" data-s="16"></i>Search notes, tasks, projects<kbd>Ctrl K</kbd></div>
+    <span class="grow"></span>
+    <button class="btn"><i data-i="pen" data-s="15"></i>Note</button>
+    <button class="btn p"><i data-i="plus" data-s="15"></i>Add</button>
+  </header>
+</template>
+
+<!-- ============ 1. HOME ============ -->
+<section class="screen" id="home">
+  <div class="app">
+    <div data-side="home"></div>
+    <div class="main">
+      <div data-top></div>
+      <div class="canvas">
+        <h1>Tuesday 24 November<span class="clock">6:41pm</span></h1>
+        <p class="lede"><b>Gym C</b> till 6:45, then dinner. Free 8:30 to 10:30. Made Tech interview in <b>7 days</b>. <a href="#">4 overdue still matter</a></p>
+
+        <div class="grid2">
+          <div class="col">
+            <section class="panel">
+              <header><h2>Today</h2><span class="meta">8 blocks, 2 left that matter</span></header>
+              <div class="nowtag" style="--x: 66.8%">Now 6:41</div>
+              <div class="strip">
+                <span class="past" style="left:3.1%;width:6.3%" title="Job applications 8:30">Jobs</span>
+                <span class="past" style="left:9.4%;width:3.1%" title="Breakfast 9:30"></span>
+                <span class="past" style="left:12.5%;width:12.5%">Travinyx</span>
+                <span class="past" style="left:25%;width:3.1%" title="Lunch 12:00"></span>
+                <span class="past" style="left:43.75%;width:9.4%">AdventureWorks</span>
+                <span class="past" style="left:53.1%;width:4.7%" title="Trading 4:30"></span>
+                <span class="big" style="left:59.4%;width:7.8%">Gym C</span>
+                <span class="blk" style="left:68.75%;width:4.7%" title="Dinner 7:00"></span>
+                <span class="blk" style="left:75%;width:3.1%" title="Reading 8:00"></span>
+                <span class="free" style="left:78.1%;width:12.5%">Free 2h</span>
+                <span class="blk" style="left:90.6%;width:1.6%" title="Night check 10:30"></span>
+                <span class="blk" style="left:93.75%;width:1.1%" title="Phone out 11:00"></span>
+                <span class="now" style="left:66.8%"></span>
+              </div>
+              <div class="hours"><span>8am</span><span>10</span><span>12pm</span><span>2</span><span>4</span><span>6</span><span>8</span><span>10</span><span>12am</span></div>
+
+              <div style="margin-top:14px">
+                <div class="row"><div class="when"><b>7:00</b>pm</div><div class="what"><b>Dinner</b></div><span class="meta">45m</span></div>
+                <div class="row dim"><div class="when"><b>8:00</b>pm</div><div class="what"><b>Reading: 10 pages</b></div><span class="meta">30m</span></div>
+                <div class="row gap"><div class="when"><b>8:30</b>pm</div><div class="what"><b>Free until 10:30</b><span>25 min on MS 0.1 Run the setup script? It's on today with no time set.</span></div><button class="btn s p">Start 25 min</button><button class="btn s">Not today</button></div>
+                <div class="row dim"><div class="when"><b>10:30</b>pm</div><div class="what"><b>Night check, then phone out</b><span>The day's journal opens here</span></div><span class="tag ai">Journal</span></div>
+              </div>
+            </section>
+
+            <section class="panel">
+              <header><h2>Priorities</h2><span class="meta">top of each box, the rest is on Priorities</span></header>
+              <div class="q">
+                <div><h3 style="color:var(--bad)">Do now <span class="meta">4</span></h3><p>MS 0.1 Run the setup script</p><p>Made Tech: SC answer to the recruiter</p></div>
+                <div><h3 style="color:var(--accent)">Plan it <span class="meta">19</span></h3><p>Made Tech prep: STAR stories out loud</p><p>AW 1.2 Draw how the data moves</p></div>
+              </div>
+            </section>
+          </div>
+
+          <aside class="rail">
+            <h2 class="out">Coming up</h2>
+            <section class="panel" style="padding-top:4px;padding-bottom:4px">
+              <div class="row"><div class="when"><b>10:00</b>Wed</div><div class="what"><b>SC clearance answer</b><span>Made Tech, to the recruiter</span></div></div>
+              <div class="row"><div class="when"><b>5:00</b>Mon</div><div class="what"><b>STAR stories out loud</b><span>Interview prep, 90 min</span></div></div>
+              <div class="row"><div class="when"><b>2:00</b>Tue 1</div><div class="what"><b>Made Tech interview</b><span>Video call, 1 hour</span></div><span class="tag red">7 days</span></div>
+              <div class="row"><div class="when"><b>1 Dec</b></div><div class="what"><b>Merseyside due</b><span>Project, stage 0 of 10</span></div><span class="sq" style="background:#2f8f7a"></span></div>
+            </section>
+
+            <h2 class="out">Tonight</h2>
+            <section class="panel">
+              <p class="meta" style="margin-bottom:8px">A few lines on how today went. Claude writes it up for the next agent, your words stay as they are.</p>
+              <div class="journal-in">How was today?</div>
+              <div class="feel"><span>Good</span><span class="on">Okay</span><span>Stuck</span><span>Drained</span></div>
+            </section>
+          </aside>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 2. A SPACE (the old Career list) ============ -->
+<section class="screen" id="space">
+  <div class="app">
+    <div data-side="space"></div>
+    <div class="main">
+      <div data-top></div>
+      <div class="space">
+        <div class="feedcol">
+          <div class="feedhead">
+            <h1 style="display:flex;align-items:center;gap:10px"><span class="rd" style="background:#3a8fb7;width:12px;height:12px"></span>Career</h1>
+            <p class="lede">Jobs, interviews and the two portfolio projects. You, Claude and later the agents all write here.</p>
+            <div class="tabs"><span class="on">Everything</span><span>Sessions</span><span>Decisions</span><span>Evidence</span><span>Files</span><span>To-dos 12</span></div>
+          </div>
+
+          <div class="feed">
+            <div class="day">Today</div>
+
+            <div class="post">
+              <span class="av">D</span>
+              <div>
+                <div class="who"><b>You</b><span class="tag blue">Session</span><time>4:35pm, after the AdventureWorks block</time><span class="tag warn">Stuck, then okay</span></div>
+                <p class="body">got the repo made finally. env file was being a pain for like 40 mins cos the docker port was already taken by the kash office thing. felt dumb but sorted it. tired now, didnt start 1.1</p>
+                <div class="tidy"><small>CLAUDE'S WRITE-UP, FOR THE NEXT AGENT</small>Made the GitHub repo (AW 0.2). Lost about 40 minutes to a port clash: Docker's Postgres port was already in use by the Kash office setup. Fixed, but it was frustrating and he finished tired. AW 1.1 (the 5 business questions) not started. Start there next time, fresh.</div>
+                <span class="link"><span class="sq" style="background:#c98219"></span>AdventureWorks · 0. Set up · AW 0.2 Make the GitHub repo</span>
+              </div>
+            </div>
+
+            <div class="post">
+              <span class="av ai">C</span>
+              <div>
+                <div class="who"><b>Claude</b><span class="tag ai">Agent note</span><time>5:02pm</time></div>
+                <p class="body">Read your session note. Next session is AW 1.1: write the 5 business questions before any SQL, because the data model in 1.2 is built to answer them. I put the port fix in the repo's README so it doesn't catch you again.</p>
+              </div>
+            </div>
+
+            <div class="post">
+              <span class="av">D</span>
+              <div>
+                <div class="who"><b>You</b><span class="tag green">Decision</span><time>5:10pm</time></div>
+                <div class="card decision"><h4>Questions before tables</h4><p>Write the 5 business questions (1.1) before drawing the data model (1.2). Why: the model only has to answer those, so it stays small.</p></div>
+                <span class="link"><span class="sq" style="background:#c98219"></span>AdventureWorks · 1. Plan it</span>
+              </div>
+            </div>
+
+            <div class="day">Yesterday</div>
+
+            <div class="post">
+              <span class="av">D</span>
+              <div>
+                <div class="who"><b>You</b><span class="tag">Evidence</span><time>9:12pm</time></div>
+                <div class="shot">
+                  <div class="img"><i class="h"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                  <div><p class="body" style="margin-top:0">the ERP has 68 tables in DBeaver. only about 12 matter for the 5 questions: orders, order lines, customers, products, stock moves</p>
+                  <span class="link"><span class="sq" style="background:#c98219"></span>AdventureWorks · 2. Get to know the ERP · AW 2.2</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="post">
+              <span class="av">D</span>
+              <div>
+                <div class="who"><b>You</b><span class="tag ai">End of day</span><time>10:40pm</time><span class="tag green">Good</span></div>
+                <p class="body">decent day. both workouts done. interview is back on, kinda nervous but good nervous</p>
+                <div class="tidy"><small>CLAUDE'S WRITE-UP</small>A good day: both 75 Hard workouts done. The Made Tech interview is back on for Tuesday 1 December; he's nervous in a way that's motivating, not worrying.</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="composer">
+            <div class="in">How did it go? Write it how you'd say it.</div>
+            <div class="bar">
+              <span class="kind on">Session</span><span class="kind">Decision</span><span class="kind">Evidence</span><span class="kind">Ask Claude</span>
+              <span class="grow"></span>
+              <span class="link" style="margin:0"><span class="sq" style="background:#c98219"></span>Linked to: AW 1.1 (on now)</span>
+              <i data-i="image" data-s="18" style="color:var(--muted)"></i>
+              <button class="btn s p">Post</button>
+            </div>
+          </div>
+        </div>
+
+        <aside class="ctx">
+          <h3>In this space</h3>
+          <div class="item"><span class="sq" style="background:#c98219"></span>AdventureWorks ERP<span>14%</span></div>
+          <div class="item"><span class="sq" style="background:#2f8f7a"></span>Merseyside crime data<span>stage 0</span></div>
+          <div class="item"><i data-i="cal" data-s="15" style="color:var(--muted)"></i>Made Tech interview<span>Tue 1 Dec</span></div>
+
+          <h3>Agents here</h3>
+          <div class="item"><span class="av ai" style="width:24px;height:24px;font-size:11px">C</span>Claude<span>writes up your notes</span></div>
+          <p style="margin-top:6px">More agents join later, each with its own job, and post here like Claude does.</p>
+
+          <h3>How notes connect</h3>
+          <div class="web">
+            <svg viewBox="0 0 280 150" preserveAspectRatio="none"><g stroke="#c5cfdb" stroke-width="1.2" fill="none"><path d="M60 30 L150 75 L235 35"/><path d="M150 75 L80 120"/><path d="M150 75 L220 118"/></g></svg>
+            <b style="left:20px;top:20px">port clash</b>
+            <b style="left:112px;top:64px;border-color:#c98219">AW 0.2</b>
+            <b style="left:196px;top:24px">README</b>
+            <b style="left:36px;top:110px">feeling tired</b>
+            <b style="left:178px;top:108px">questions first</b>
+          </div>
+          <p style="margin-top:8px">Hidden tags do this in the background. You never have to tag anything yourself.</p>
+        </aside>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 3. PROJECT ============ -->
+<section class="screen" id="proj">
+  <div class="app">
+    <div data-side="proj"></div>
+    <div class="main">
+      <div data-top></div>
+      <div class="proj">
+        <div class="projmain">
+          <h1>AdventureWorks ERP warehouse</h1>
+          <div class="pmeta"><span class="sq" style="background:#c98219;width:11px;height:11px"></span><span class="tag" style="background:#fbf1e0;color:#8a5a00">Personal project</span><span>Kanban</span><span>4 of 29 done, 14%</span><span>Career space</span><span>C:\dev\adventureworks-erp</span></div>
+
+          <div class="parts">
+            <div><i><em style="width:100%"></em></i>0. Set up</div>
+            <div><i><em style="width:50%"></em></i>1. Plan</div>
+            <div><i></i>2. The ERP</div>
+            <div class="on"><i></i>3. Warehouse</div>
+            <div><i></i>4. Copy in</div>
+            <div><i></i>5. Live updates</div>
+            <div><i></i>6. Clean (dbt)</div>
+            <div><i></i>7. Reporting</div>
+            <div><i></i>8. History</div>
+            <div><i></i>9. 5 questions</div>
+            <div><i></i>10. Write up</div>
+          </div>
+
+          <div class="tabs" style="margin-top:22px;border-bottom:1px solid var(--border)"><span class="on">3. Build the warehouse</span><span>Whole project</span><span>Files</span></div>
+
+          <div class="board">
+            <div class="lane"><h3>To do <span>2</span></h3>
+              <div class="tk"><b>AW 3.1 Write the SQL that creates your warehouse</b><span>45m · needs 1.2</span></div>
+              <div class="tk"><b>AW 3.2 Make a table that remembers where you got to</b><span>30m</span></div>
+            </div>
+            <div class="lane"><h3>Doing <span>0</span></h3><p class="meta" style="padding:4px">Drag a to-do here when you start it. Notes you write while it's here link to it.</p></div>
+            <div class="lane"><h3>Done <span>0</span></h3></div>
+          </div>
+          <p class="meta" style="margin-top:12px">Finish a part's to-dos and its bar above fills. The whole project's % is made of the parts.</p>
+        </div>
+
+        <aside class="pnotes">
+          <div class="head">
+            <h2 style="font-size:15px">Notes on this project</h2>
+            <div class="tabs" style="margin-top:10px"><span class="on">This part</span><span>All 6</span><span>Decisions 1</span></div>
+          </div>
+          <div class="list">
+            <div class="post"><span class="av">D</span><div><div class="who"><b>You</b><span class="tag green">Decision</span><time>5:10pm</time></div><p class="body"><b>Questions before tables.</b> The model only has to answer the 5 questions, so it stays small.</p></div></div>
+            <div class="post"><span class="av ai">C</span><div><div class="who"><b>Claude</b><span class="tag ai">Agent</span><time>5:02pm</time></div><p class="body">For 3.1: start with the 12 tables from your DBeaver note, not all 68.</p></div></div>
+            <div class="post"><span class="av">D</span><div><div class="who"><b>You</b><span class="tag">Evidence</span><time>Mon</time></div><div class="img" style="height:80px;margin-top:6px"><i class="h"></i><i></i><i></i><i></i><i></i><i></i></div><p class="body" style="margin-top:6px">68 tables, about 12 matter</p></div></div>
+          </div>
+          <div class="composer">
+            <div class="in" style="min-height:44px">Note on 3. Build the warehouse...</div>
+            <div class="bar"><span class="kind on">Note</span><span class="kind">Decision</span><span class="kind">Evidence</span><span class="grow"></span><i data-i="image" data-s="17" style="color:var(--muted)"></i><button class="btn s p">Post</button></div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 4. JOURNAL ON THE PHONE ============ -->
+<section class="screen" id="journal">
+  <div class="phones">
+    <div>
+      <div class="phone"><div class="ph">
+        <div class="st"><span>4:31</span><span>●●● ▮</span></div>
+        <div class="pc">
+          <div class="dim-bg">
+            <div class="sheet">
+              <p class="meta">AdventureWorks block, 3:00 to 4:30</p>
+              <h2>Did it get done?</h2>
+              <div class="big2"><button class="btn p">Done</button><button class="btn">Not done</button></div>
+              <div class="ta">got the repo made finally. env file was a pain for like 40 mins</div>
+              <div class="feel"><span>Good</span><span>Okay</span><span class="on">Stuck</span><span>Drained</span></div>
+              <p class="meta" style="margin-top:12px">Saved to Career as a session note, linked to AW 0.2.</p>
+            </div>
+          </div>
+        </div>
+      </div></div>
+      <p class="caption">1. The "Did you do it?" check after a block gets one line: how it went. That's the session note. Skip it if you want.</p>
+    </div>
+
+    <div>
+      <div class="phone"><div class="ph">
+        <div class="st"><span>10:38</span><span>●●● ▮</span></div>
+        <div class="pc">
+          <h1 style="font-size:20px;margin-top:6px">Tonight</h1>
+          <p class="meta" style="margin-top:-6px">Tuesday 24 November</p>
+          <div class="panel" style="padding:12px 14px">
+            <p class="meta" style="margin-bottom:6px">Today, from your blocks</p>
+            <p style="font-size:13px;line-height:20px">Done 6 of 9. Gym C done. MS 0.1 not started. Your session note: repo made, port clash, tired.</p>
+          </div>
+          <div class="ta ph-text">How was today? A few lines is enough.</div>
+          <div class="feel" style="margin-top:0"><span>Good</span><span>Okay</span><span>Stuck</span><span>Drained</span></div>
+          <button class="btn p" style="justify-content:center;height:42px;margin-top:auto;margin-bottom:12px">Save, Claude writes it up</button>
+        </div>
+      </div></div>
+      <p class="caption">2. At night check, the day's journal: what happened comes from your blocks, you add how it felt. Claude's write-up sits under your words, never instead of them.</p>
+    </div>
+  </div>
+</section>
+
+<nav class="switch">
+  <a href="#home">Home</a><a href="#space">A space</a><a href="#proj">Project</a><a href="#journal">Journal</a>
+</nav>
+
+<script>
+const ICONS = {
+  home: '<path d="M3 11l9-7 9 7M5 10v10h14V10"/>',
+  cal: '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/>',
+  grid: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c1.2-3.5 4-5 7-5s5.8 1.5 7 5"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/>',
+  pen: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
+  book: '<path d="M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3z"/><path d="M5 17a3 3 0 013-3h10"/>',
+  image: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4 4 3 3-2 4 3"/>',
+};
+const svg = (n, s = 17) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ''}</svg>`;
+document.querySelectorAll('[data-side]').forEach((slot) => {
+  const k = slot.dataset.side;
+  slot.replaceWith(document.getElementById('sidebar').content.cloneNode(true));
+  const side = [...document.querySelectorAll('.side')].pop();
+  side.querySelectorAll(`[data-k="${k}"]`).forEach((a) => a.classList.add('on'));
+  if (k !== 'proj') side.querySelector('.aw').style.display = 'none', side.querySelector('[data-k="proj-top"] .chev').textContent = '▸';
+});
+document.querySelectorAll('[data-top]').forEach((slot) => slot.replaceWith(document.getElementById('topbar').content.cloneNode(true)));
+document.querySelectorAll('i[data-i]').forEach((i) => { i.outerHTML = svg(i.dataset.i, +(i.dataset.s || 17)).replace('<svg', `<svg style="${i.getAttribute('style') || ''}"`); });
+const show = () => {
+  const id = (location.hash || '#home').slice(1);
+  document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('on', s.id === id));
+  document.querySelectorAll('.switch a').forEach((a) => a.classList.toggle('on', a.getAttribute('href') === '#' + id));
+};
+if (location.search.includes('shot')) document.body.classList.add('snap');
+addEventListener('hashchange', show); show();
+</script>
+</body>
+</html>
