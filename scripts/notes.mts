@@ -5,6 +5,8 @@
 //                                                    (and David's notes on a project's tasks go under that task's
 //                                                    "## AW 2.3 ..." header in <folder>/docs/notes.md, his build log)
 //   npx -y tsx C:/dev/planner/scripts/notes.mts sync --dry      show what would go into the build logs, write nothing
+//                                                    (and the other way: each "## AW x.y" section he writes in
+//                                                    docs/notes.md becomes a note on that task in the planner)
 //   npx -y tsx C:/dev/planner/scripts/notes.mts todo            David's notes that have no write-up yet (JSON)
 //   npx -y tsx C:/dev/planner/scripts/notes.mts tidy --file x.json    save write-ups: [{ "id": "...", "tidy": "..." }]
 //   npx -y tsx C:/dev/planner/scripts/notes.mts read [--project AdventureWorks] [--space Career [--section X]] [--days 7]
@@ -17,9 +19,9 @@
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { randomUUID } from "node:crypto";
-import { join } from "node:path";
-import { NOTE_TYPE_NAMES, mergeBuildLog, noteMarkdown, slug, taskCode, type Note, type NoteType } from "../src/lib/notesCore";
+import { createHash, randomUUID } from "node:crypto";
+import { basename, join } from "node:path";
+import { NOTE_TYPE_NAMES, mergeBuildLog, noteMarkdown, parseBuildLog, slug, taskCode, type Note, type NoteImage, type NoteType } from "../src/lib/notesCore";
 import { sectionPath, withInside } from "../src/lib/spaces";
 import type { List, Project, Task } from "../src/lib/types";
 
@@ -233,15 +235,114 @@ async function writeProject(project: Project, notes: Note[], tasks: Map<string, 
   return wrote;
 }
 
+/** The same id every time for one section of one project's build log, so a re-read updates the note, never adds one. */
+function buildLogId(projectId: string, code: string): string {
+  const h = createHash("sha1").update(`buildlog:${projectId}:${code}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/** Width and height of a PNG or JPEG, from its bytes. */
+function pictureSize(b: Buffer): { w: number; h: number } {
+  if (b.readUInt32BE(0) === 0x89504e47) return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+  for (let i = 2; i < b.length - 9; ) {
+    if (b[i] !== 0xff) break;
+    const marker = b[i + 1];
+    const len = b.readUInt16BE(i + 2);
+    if (marker >= 0xc0 && marker <= 0xc3) return { w: b.readUInt16BE(i + 7), h: b.readUInt16BE(i + 5) };
+    i += 2 + len;
+  }
+  return { w: 4, h: 3 };
+}
+
+/**
+ * The other way: what David writes in Cursor under each "## AW x.y" header in docs/notes.md becomes one note on that
+ * task in the planner (pictures too). The file is where those words live, so an edit there updates the note.
+ * Returns the ids it owns, so they are never written back into the file.
+ */
+async function importBuildLog(project: Project, notes: Note[], tasks: Task[], dry: boolean): Promise<Set<string>> {
+  const owned = new Set<string>();
+  const file = join(project.folder!, "docs", "notes.md");
+  if (!existsSync(file)) return owned;
+  const sections = parseBuildLog(readFileSync(file, "utf8"));
+  const theirs = tasks.filter((t) => t.projectId === project.id);
+  const me = await myId();
+  let changed = 0;
+  for (const sec of sections) {
+    const id = buildLogId(project.id, sec.code);
+    owned.add(id);
+    const task = theirs.find((t) => taskCode(t.title) === sec.code);
+    const old = notes.find((n) => n.id === id);
+    const images: NoteImage[] = [];
+    for (const rel of sec.images) {
+      const abs = join(project.folder!, "docs", rel);
+      if (!existsSync(abs)) continue;
+      const path = `${me}/${id}/${basename(rel)}`;
+      const had = old?.images.find((x) => x.path === path);
+      if (had) {
+        images.push(had);
+        continue;
+      }
+      const bytes = readFileSync(abs);
+      if (!dry) {
+        const { error } = await db.storage
+          .from("notes")
+          .upload(path, bytes, { contentType: /\.png$/i.test(abs) ? "image/png" : "image/jpeg", upsert: true });
+        if (error) {
+          console.log(`  picture ${rel} didn't upload: ${error.message}`);
+          continue;
+        }
+      }
+      images.push({ path, ...pictureSize(bytes) });
+    }
+    // A header with only a placeholder picture (not taken yet) and no words isn't a note yet.
+    if (!sec.body.trim() && !images.length) continue;
+    const same =
+      old &&
+      !old.deleted_at &&
+      old.body === sec.body &&
+      old.task_id === (task?.id ?? null) &&
+      JSON.stringify(old.images.map((x) => x.path)) === JSON.stringify(images.map((x) => x.path));
+    if (same) continue;
+    changed++;
+    if (dry) {
+      console.log(`  would ${old ? "update" : "add"} ${sec.header}${task ? "" : " (no task with that number, goes on the project)"}`);
+      continue;
+    }
+    const row = {
+      id,
+      user_id: me,
+      space_id: project.listId ?? null,
+      section_id: null,
+      project_id: project.id,
+      part_id: task?.featureId ?? null,
+      task_id: task?.id ?? null,
+      author: "me",
+      kind: "note",
+      title: null,
+      body: sec.body,
+      tidy: old?.tidy ?? null,
+      feeling: null,
+      day: null,
+      images,
+      created_at: old?.created_at ?? new Date().toISOString(),
+      deleted_at: null,
+    };
+    const { error } = await db.from("notes").upsert(row);
+    if (error) throw error;
+  }
+  if (changed && !dry) console.log(`  ${project.name}: ${changed} section${changed === 1 ? "" : "s"} of docs/notes.md now in the planner`);
+  return owned;
+}
+
 /**
  * David's own notes on this project's tasks, added under each task's header in the repo's docs/notes.md (the build
  * log he keeps in Cursor). Only adds: anything already in the file, and anything he changes there later, is kept.
  */
-async function writeBuildLog(project: Project, notes: Note[], tasks: Map<string, Task>, dry: boolean) {
+async function writeBuildLog(project: Project, notes: Note[], tasks: Map<string, Task>, dry: boolean, fromFile: Set<string>) {
   const file = join(project.folder!, "docs", "notes.md");
   if (!existsSync(file)) return;
   const picked = live(notes)
-    .filter((n) => n.project_id === project.id && n.author === "me" && n.task_id && tasks.get(n.task_id)?.projectId === project.id)
+    .filter((n) => !fromFile.has(n.id) && n.project_id === project.id && n.author === "me" && n.task_id && tasks.get(n.task_id)?.projectId === project.id)
     .reverse(); // oldest first, so they read in order under each header
   if (!picked.length) return;
   const shotDir = join(project.folder!, "docs", "screenshots", "build");
@@ -284,8 +385,9 @@ async function sync(onlyProjects?: Set<string>) {
   const withFolder = projects.filter((p) => p.folder && (!onlyProjects || onlyProjects.has(p.id)));
   if (!withFolder.length) console.log("No project has a folder set yet (edit a project in the planner, Folder on your laptop).");
   for (const p of withFolder) {
+    const fromFile = await importBuildLog(p, cache.notes, tasks, has("dry"));
     if (!has("dry")) await writeProject(p, cache.notes, taskMap);
-    await writeBuildLog(p, cache.notes, taskMap, has("dry"));
+    await writeBuildLog(p, cache.notes, taskMap, has("dry"), fromFile);
   }
 }
 

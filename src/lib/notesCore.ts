@@ -176,6 +176,7 @@ export interface BuildLogEntry {
 }
 
 const marker = (id: string) => `<!-- planner:${id} -->`;
+const END_MARKER = "<!-- /planner -->";
 
 /**
  * Adds planner notes to a hand-written build log without touching anything already in it. Each note goes at the
@@ -196,6 +197,7 @@ export function mergeBuildLog(text: string, entries: BuildLogEntry[]): { text: s
         .trim()
         .split(/\r?\n/)
         .map((l) => (l.trim() ? `    ${l}` : "")),
+      END_MARKER,
     ];
     const code = taskCode(e.header);
     const norm = (s: string) => s.replace(/^##\s+/, "").trim().toLowerCase();
@@ -215,4 +217,52 @@ export function mergeBuildLog(text: string, entries: BuildLogEntry[]): { text: s
     added++;
   }
   return { text: lines.join(nl), added };
+}
+
+export interface BuildLogSection {
+  /** The step number, e.g. "AW 2.1". */
+  code: string;
+  header: string;
+  /** His words under the header, with the 4-space indent taken off. Planner-added blocks left out. */
+  body: string;
+  /** Picture paths as written in the file, relative to it. */
+  images: string[];
+}
+
+/**
+ * Reads a hand-written build log back: each "## AW x.y ..." section with something written under it. Blocks the
+ * planner added (between its markers) are left out, so a note never comes back as a second copy.
+ */
+export function parseBuildLog(text: string): BuildLogSection[] {
+  const out: BuildLogSection[] = [];
+  const lines = text.split(/\r?\n/);
+  let inFence = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^```/.test(lines[i])) inFence = !inFence;
+    if (inFence || !/^##\s/.test(lines[i])) continue;
+    const header = lines[i].replace(/^##\s+/, "").trim();
+    const code = taskCode(header);
+    if (!code) continue;
+    const words: string[] = [];
+    const images: string[] = [];
+    let inPlanner = false;
+    let j = i + 1;
+    for (; j < lines.length && !/^##?\s/.test(lines[j]); j++) {
+      const l = lines[j];
+      if (l.includes("<!-- planner:")) inPlanner = true;
+      if (inPlanner) {
+        if (l.includes(END_MARKER)) inPlanner = false;
+        continue;
+      }
+      const pic = l.match(/^\s*!\[[^\]]*\]\(([^)]+)\)\s*$/);
+      if (pic) images.push(pic[1].trim());
+      else words.push(l);
+    }
+    i = j - 1;
+    while (words.length && !words[0].trim()) words.shift();
+    while (words.length && !words[words.length - 1].trim()) words.pop();
+    const body = words.map((l) => l.replace(/^ {4}/, "").replace(/\s+$/, "")).join("\n");
+    if (body.trim() || images.length) out.push({ code, header, body, images });
+  }
+  return out;
 }

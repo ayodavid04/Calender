@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byDay, filterNotes, mergeBuildLog, mergeNotes, noteMarkdown, slug, taskCode, type Note } from "./notesCore";
+import { byDay, filterNotes, mergeBuildLog, mergeNotes, noteMarkdown, parseBuildLog, slug, taskCode, type Note } from "./notesCore";
 
 const note = (id: string, patch: Partial<Note> = {}): Note => ({
   id,
@@ -134,6 +134,47 @@ describe("build log", () => {
 
   it("adds a header at the bottom when the task has none, with pictures above the words", () => {
     const { text } = mergeBuildLog(log, [{ id: "n2", header: "AW 3.1 Write the warehouse SQL", body: "done", images: ["screenshots/build/a.jpg"] }]);
-    expect(text.endsWith("## AW 3.1 Write the warehouse SQL\n\n<!-- planner:n2 -->\n![picture 1](screenshots/build/a.jpg)\n\n    done\n")).toBe(true);
+    expect(text.endsWith("## AW 3.1 Write the warehouse SQL\n\n<!-- planner:n2 -->\n![picture 1](screenshots/build/a.jpg)\n\n    done\n<!-- /planner -->\n")).toBe(true);
+  });
+});
+
+describe("reading the build log back", () => {
+  const file = [
+    "# AdventureWorks build log",
+    "",
+    "```",
+    "## AW x.y <task name>",
+    "```",
+    "",
+    "## AW 2.1 Looking around the ERP",
+    "",
+    "![ERP home page](screenshots/build/AW-2.1-erp-home.png)",
+    "",
+    "    On our home page it shows orders",
+    "",
+    "    Sales orders tab",
+    "",
+    "## AW 1.2 Drawing how the data moves",
+    "    The data moves from",
+    "            ERP data - api",
+    "",
+    "## AW 2.2 Empty one",
+    "",
+    "    ",
+    "",
+  ].join("\n");
+
+  it("takes each numbered section with words or a picture, and skips empty ones and the template", () => {
+    const got = parseBuildLog(file);
+    expect(got.map((g) => g.code)).toEqual(["AW 2.1", "AW 1.2"]);
+    expect(got[0].images).toEqual(["screenshots/build/AW-2.1-erp-home.png"]);
+    expect(got[0].body).toBe("On our home page it shows orders\n\nSales orders tab");
+    expect(got[1].body).toBe("The data moves from\n        ERP data - api");
+  });
+
+  it("leaves out what the planner wrote in, so nothing comes back twice", () => {
+    const merged = mergeBuildLog(file, [{ id: "n9", header: "AW 2.1 x", body: "from my phone", images: [] }]).text;
+    expect(merged).toContain("from my phone");
+    expect(parseBuildLog(merged)[0].body).toBe("On our home page it shows orders\n\nSales orders tab");
   });
 });
