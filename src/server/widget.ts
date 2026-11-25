@@ -36,7 +36,7 @@ const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00
  * "75 Hard" from a countdown task like "75 Hard: Day 75, finished" on the last day:
  * day N of 75, plus how much of today's 75 Hard list is ticked.
  */
-function challengeFor(state: AppState, day: string): WidgetData["challenge"] {
+export function challengeFor(state: AppState, day: string): WidgetData["challenge"] {
   const end = state.tasks.find((t) => t.countdown && t.day && /^(.+?):\s*Day (\d+)\b/i.test(t.title) && t.day >= day);
   if (!end) return null;
   const [, name, of] = end.title.match(/^(.+?):\s*Day (\d+)\b/i)!;

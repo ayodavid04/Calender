@@ -3,12 +3,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { moveLater, toggleDone, useAppState } from "@/lib/store";
 import { fmtDay, fmtDuration, fmtTime, hm, todayYmd } from "@/lib/dates";
-import { blocksOn, comingUp, freeGaps, gapCandidates, isBig, overdueSplit, splitDay, type Block, type Coming } from "@/lib/home";
+import { blocksOn, comingUp, freeGaps, gapCandidates, isBig, overdueSplit, priorityBoxes, splitDay, type Block, type Coming } from "@/lib/home";
+import { type Box } from "@/lib/matrix";
+import { challengeFor } from "@/server/widget";
 import { nextUp, projectColor, projectTasks, sortProjects } from "@/lib/projects";
 import type { Task } from "@/lib/types";
 import { startFocus } from "./Focus";
 import { Icon } from "./Icon";
 import { outlineButton, primaryButton } from "./Sheet";
+import { Chip, shortName } from "./Matrix";
 import { INBOX_COLOR, useNow, usePref, useUI } from "./ui";
 
 const MIN = 60000;
@@ -169,6 +172,9 @@ export function HomeView() {
               )}
             </section>
 
+            <div className="order-5 min-w-0">
+              <PrioritiesCard today={today} />
+            </div>
           </div>
 
           <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
@@ -206,11 +212,127 @@ export function HomeView() {
                 </ul>
               </section>
             )}
+
+            <div className="order-7 min-w-0 empty:hidden">
+              <HardCard today={today} />
+            </div>
           </div>
         </div>
 
       </div>
     </div>
+  );
+}
+
+const HOME_BOXES: Box[] = ["do", "plan"];
+
+const BOX_LABEL: Record<Box, { title: string; tone: string }> = {
+  do: { title: "Do now", tone: "var(--danger)" },
+  plan: { title: "Coming up", tone: "var(--accent)" },
+  quick: { title: "Quick, or hand off", tone: "var(--warn)" },
+  later: { title: "Later, or drop it", tone: "var(--ink-2)" },
+};
+
+/** Do now and Coming up (the plan box), the top 3 of each, as Eisenhower cards. Chips narrow it to a list or project; the rest is on Priorities. */
+function PrioritiesCard({ today }: { today: string }) {
+  const state = useAppState();
+  const ui = useUI();
+  const [saved, setFilter] = usePref<string | null>("matrixFilter", null);
+  const lists = [...state.lists].sort((a, b) => a.order - b.order);
+  const projects = sortProjects(state.projects ?? []).filter((p) => p.status !== "done");
+  const filter = saved && (lists.some((l) => `list:${l.id}` === saved) || projects.some((p) => `project:${p.id}` === saved)) ? saved : null;
+  const boxes = useMemo(() => priorityBoxes(state, today, filter), [state, today, filter]);
+  return (
+    <section className={card}>
+      <h2 className="mb-2.5 flex items-center justify-between gap-2">
+        <span className="text-[15px] font-semibold">Priorities</span>
+        <button onClick={() => ui.go("matrix")} className="text-[13px] font-medium text-accent hover:underline">
+          Open Priorities
+        </button>
+      </h2>
+      <div className="mb-3 flex flex-wrap gap-1.5 [&>*]:shrink-0">
+        <Chip on={!filter} onClick={() => setFilter(null)}>
+          Everything
+        </Chip>
+        {lists.map((l) => (
+          <Chip key={l.id} on={filter === `list:${l.id}`} onClick={() => setFilter(`list:${l.id}`)}>
+            <span className="h-[7px] w-[7px] rounded-full" style={{ background: l.color }} />
+            {l.name}
+          </Chip>
+        ))}
+        {projects.map((p) => (
+          <Chip key={p.id} on={filter === `project:${p.id}`} onClick={() => setFilter(`project:${p.id}`)}>
+            <span className="h-[7px] w-[7px] rounded-[2px]" style={{ background: projectColor(p, state.projects ?? []) }} />
+            {(p.clientId && (state.clients ?? []).find((c) => c.id === p.clientId)?.business) || shortName(p.name)}
+          </Chip>
+        ))}
+      </div>
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        {HOME_BOXES.map((id) => {
+          const tasks = boxes[id];
+          return (
+            <div key={id} className="min-w-0 rounded-[var(--radius-md)] bg-sunken px-3 py-2.5">
+              <h3 className="mb-1 flex justify-between text-[12.5px] font-semibold" style={{ color: BOX_LABEL[id].tone }}>
+                {BOX_LABEL[id].title}
+                <span className="font-medium tabular-nums text-muted">{tasks.length || ""}</span>
+              </h3>
+              {tasks.length === 0 && <p className="py-1 text-[13px] text-muted">Nothing here</p>}
+              {tasks.slice(0, 3).map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => ui.openEdit(t.id)}
+                  className="block w-full truncate border-t border-line py-[5px] text-left text-[13px] first-of-type:border-t-0 hover:text-accent"
+                >
+                  {t.title}
+                </button>
+              ))}
+              {tasks.length > 3 && (
+                <button onClick={() => ui.go("matrix")} className="pt-0.5 text-[12px] font-medium text-accent hover:underline">
+                  +{tasks.length - 3} more
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** One line for the day, the same all day, a new one tomorrow. */
+const LINES = [
+  "Discipline today builds freedom tomorrow.",
+  "Do it tired. Do it anyway.",
+  "One day at a time. Just today.",
+  "You said you would. So you do.",
+  "Small wins every day add up.",
+  "Nobody's coming. It's on you, and that's good news.",
+  "Feel like stopping? That's the day that counts.",
+  "Finish the day you started.",
+];
+
+/** 75 Hard (or any "Name: Day N" countdown): the day, the bar, today's ticks in its space, and the day's line. */
+function HardCard({ today }: { today: string }) {
+  const state = useAppState();
+  const c = useMemo(() => challengeFor(state, today), [state, today]);
+  if (!c || c.day < 1) return null;
+  const tone = state.lists.find((l) => l.name.toLowerCase() === c.name.toLowerCase())?.color ?? "var(--warn)";
+  return (
+    <section className={card}>
+      <h2 className="mb-2 text-[13px] font-medium" style={{ color: tone }}>{c.name}</h2>
+      <div className="flex items-baseline justify-between">
+        <span className="font-display text-[24px] font-semibold">Day {c.day}</span>
+        <span className="text-[14px] text-muted">of {c.of}</span>
+      </div>
+      <div className="mt-2.5 h-[7px] overflow-hidden rounded-full bg-sunken">
+        <div className="h-full rounded-full" style={{ width: `${(c.day / c.of) * 100}%`, background: tone }} />
+      </div>
+      <p className="mt-2 text-[12.5px] text-muted">
+        {c.of - c.day === 0 ? "Last day." : `${c.of - c.day} days to go.`}
+        {c.total > 0 && ` Today: ${c.done} of ${c.total} done.`}
+      </p>
+      <p className="mt-3 rounded-[var(--radius-md)] bg-sunken px-3 py-2.5 text-[13.5px] leading-relaxed text-ink-2">{LINES[c.day % LINES.length]}</p>
+    </section>
   );
 }
 
