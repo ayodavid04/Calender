@@ -6,8 +6,8 @@ import { fmtDay, fmtDayLong, todayYmd, ymd } from "@/lib/dates";
 import { COLUMNS, PROJECT_COLORS, STATUS_NAMES, columnOf, doneSoFar, moveToColumn, nextUp, progress, projectColor, projectTasks, sortProjects, type Column } from "@/lib/projects";
 import type { Client, Feature, Project, ProjectMethod, ProjectStatus, Task } from "@/lib/types";
 import { noteTarget } from "@/lib/home";
-import { filterNotes, slug, useNotes } from "@/lib/notes";
-import { NoteComposer, NoteFeed } from "./Notes";
+import { filterNotes, slug, taskCode, useNotes, type Note } from "@/lib/notes";
+import { NoteComposer, NoteFeed, NotePost } from "./Notes";
 import { Field, Segmented, Sheet, ghostButton, inputClass, primaryButton } from "./Sheet";
 import { Icon } from "./Icon";
 import { QuickAdd } from "./QuickAdd";
@@ -169,6 +169,8 @@ export function ProjectView({ projectId, initialPart = null, onMenu }: { project
   const [part, setPart] = useState<string | null>(initialPart);
   const [folded, setFolded] = usePref<boolean>("projectNotesFolded", false);
   const [full, setFull] = useState(false);
+  // The Doing card the notes go under, per project, remembered on this device.
+  const [writingOn, setWritingOn] = usePref<Record<string, string>>("writingOn", {});
   if (!project) return null;
 
   const client = project.clientId ? (state.clients ?? []).find((c) => c.id === project.clientId) : undefined;
@@ -180,8 +182,14 @@ export function ProjectView({ projectId, initialPart = null, onMenu }: { project
   // A note written during this project's block links to that block.
   const target = noteTarget(state, now);
   const linkTask = target && target.projectId === project.id ? target : undefined;
+  // Like headers in a build log: notes go under the Doing card you picked (the one you last started), else the
+  // block on now. Several in Doing? Pick which one above the box.
+  const doing = tasks.filter((t) => columnOf(t) === "doing").sort((a, b) => (taskCode(a.title) ?? a.title).localeCompare(taskCode(b.title) ?? b.title, undefined, { numeric: true }));
+  const writeTask = doing.find((t) => t.id === writingOn[project.id]) ?? (linkTask && doing.includes(linkTask) ? linkTask : doing[0]) ?? linkTask;
+  const pickWrite = (id: string) => setWritingOn({ ...writingOn, [project.id]: id });
+  const notesProps = { doing, writeTask, onPickWrite: pickWrite };
 
-  if (full) return <ProjectNotesFull project={project} linkTask={linkTask} onBack={() => setFull(false)} onMenu={onMenu} />;
+  if (full) return <ProjectNotesFull project={project} linkTask={writeTask} onBack={() => setFull(false)} onMenu={onMenu} />;
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -264,7 +272,14 @@ export function ProjectView({ projectId, initialPart = null, onMenu }: { project
                     placeholder={shownPart ? `Add to ${parts.get(shownPart)!.title}` : "Add a to-do to this project"}
                   />
                 </div>
-                <Board tasks={shownPart ? tasks.filter((t) => t.featureId === shownPart) : tasks} parts={parts} />
+                <Board
+                  tasks={shownPart ? tasks.filter((t) => t.featureId === shownPart) : tasks}
+                  parts={parts}
+                  onStarted={(id) => {
+                    pickWrite(id);
+                    setFolded(false);
+                  }}
+                />
               </>
             )}
             {tab === "parts" && <Parts project={project} tasks={tasks} />}
@@ -273,7 +288,7 @@ export function ProjectView({ projectId, initialPart = null, onMenu }: { project
 
             {/* On narrower screens the notes sit under the board. */}
             <section className="mt-8 overflow-hidden rounded-[var(--radius-lg)] border border-line bg-surface lg:hidden">
-              <ProjectNotes project={project} part={shownPart} linkTask={linkTask} onFull={() => setFull(true)} />
+              <ProjectNotes project={project} part={shownPart} {...notesProps} onFull={() => setFull(true)} />
             </section>
           </div>
         </div>
@@ -288,7 +303,7 @@ export function ProjectView({ projectId, initialPart = null, onMenu }: { project
         </aside>
       ) : (
         <aside className="hidden w-[340px] shrink-0 flex-col border-l border-line bg-surface lg:flex">
-          <ProjectNotes project={project} part={shownPart} linkTask={linkTask} onFull={() => setFull(true)} onFold={() => setFolded(true)} />
+          <ProjectNotes project={project} part={shownPart} {...notesProps} onFull={() => setFull(true)} onFold={() => setFolded(true)} />
         </aside>
       )}
     </div>
@@ -343,10 +358,27 @@ function PartsBar({ project, tasks, shown, onPick }: { project: Project; tasks: 
   );
 }
 
-type NotesTab = "part" | "all" | "decision";
+type NotesTab = "part" | "all" | "task" | "decision";
 
 /** The project's notes beside its board: the part you're looking at, or all of them. Write one at the bottom. */
-function ProjectNotes({ project, part, linkTask, onFull, onFold }: { project: Project; part: string | null; linkTask?: Task; onFull: () => void; onFold?: () => void }) {
+function ProjectNotes({
+  project,
+  part,
+  doing,
+  writeTask,
+  onPickWrite,
+  onFull,
+  onFold,
+}: {
+  project: Project;
+  part: string | null;
+  doing: Task[];
+  writeTask?: Task;
+  onPickWrite: (id: string) => void;
+  onFull: () => void;
+  onFold?: () => void;
+}) {
+  const state = useAppState();
   const { notes } = useNotes();
   const mine = useMemo(() => filterNotes(notes, { project: project.id }), [notes, project.id]);
   const [picked, setPicked] = useState<NotesTab>("part");
@@ -373,6 +405,7 @@ function ProjectNotes({ project, part, linkTask, onFull, onFold }: { project: Pr
           {([
             ...(part ? [{ value: "part", label: "This part" }] : []),
             { value: "all", label: `All ${mine.length || ""}` },
+            { value: "task", label: "By task" },
             { value: "decision", label: `Decisions ${decisions || ""}` },
           ] as { value: NotesTab; label: string }[]).map((t) => (
             <button
@@ -386,7 +419,11 @@ function ProjectNotes({ project, part, linkTask, onFull, onFold }: { project: Pr
         </nav>
       </div>
       <div className="thin-scroll max-h-[520px] flex-1 overflow-y-auto px-4 lg:max-h-none">
-        <NoteFeed notes={shown} compact empty={tab === "part" && partTitle ? `Nothing on ${partTitle} yet.` : "No notes on this project yet."} />
+        {tab === "task" ? (
+          <ByTask notes={mine} tasks={state.tasks} />
+        ) : (
+          <NoteFeed notes={shown} compact empty={tab === "part" && partTitle ? `Nothing on ${partTitle} yet.` : "No notes on this project yet."} />
+        )}
       </div>
       <p className="px-4 pb-2 pt-1 text-[11.5px] leading-snug text-muted">
         {project.folder ? (
@@ -398,15 +435,60 @@ function ProjectNotes({ project, part, linkTask, onFull, onFold }: { project: Pr
         )}
       </p>
       <div className="px-3 pb-3">
+        {doing.length > 0 && (
+          <div className="mb-2 rounded-[var(--radius-md)] bg-sunken px-3 py-2">
+            <p className="text-[11.5px] font-medium text-muted">{doing.length > 1 ? "In Doing. Your note goes under:" : "Writing under"}</p>
+            {doing.length === 1 ? (
+              <p className="mt-0.5 text-[14px] font-semibold leading-snug">{doing[0].title}</p>
+            ) : (
+              <div className="mt-1 flex flex-col gap-1">
+                {doing.map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={() => onPickWrite(t.id)}
+                    className={`rounded-[var(--radius-sm)] px-2 py-1 text-left text-[13px] leading-snug ${t.id === writeTask?.id ? "bg-accent-soft font-semibold text-ink" : "text-ink-2 hover:bg-hover"}`}
+                  >
+                    {t.title}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         <NoteComposer
           key={`${project.id}:${part ?? ""}`}
           compact
           defaults={{ project_id: project.id, part_id: part, space_id: project.listId }}
-          linkTask={linkTask}
+          linkTask={writeTask}
           types={["note", "decision", "evidence", "session"]}
           placeholder={partTitle ? `Note on ${partTitle}...` : "Note on this project..."}
         />
       </div>
+    </div>
+  );
+}
+
+/** Notes grouped under their task, like headers in a build log: AW 1.1, AW 1.2, AW 2.1... Notes with no task last. */
+function ByTask({ notes, tasks }: { notes: Note[]; tasks: Task[] }) {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const groups = new Map<string, Note[]>();
+  for (const n of notes) {
+    const key = n.task_id && byId.has(n.task_id) ? n.task_id : "";
+    groups.set(key, [...(groups.get(key) ?? []), n]);
+  }
+  const title = (key: string) => (key ? byId.get(key)!.title : "Not about one task");
+  const order = [...groups.keys()].sort((a, b) => (!a ? 1 : !b ? -1 : (taskCode(title(a)) ?? title(a)).localeCompare(taskCode(title(b)) ?? title(b), undefined, { numeric: true })));
+  if (!notes.length) return <div className="py-8 text-center text-[13.5px] text-muted">No notes on this project yet.</div>;
+  return (
+    <div className="pb-2">
+      {order.map((key) => (
+        <section key={key || "none"} className="mt-4 first:mt-2">
+          <h3 className="border-b border-line pb-1 text-[14px] font-semibold leading-snug">{title(key)}</h3>
+          {[...groups.get(key)!].reverse().map((n) => (
+            <NotePost key={n.id} note={n} compact />
+          ))}
+        </section>
+      ))}
     </div>
   );
 }
@@ -581,14 +663,17 @@ const byImportance = (a: Task, b: Task) =>
 const DONE_SHOWN = 8;
 
 /** To do, Doing, Done. Drag between columns, or tap the dots to move a card on a phone. */
-function Board({ tasks, parts }: { tasks: Task[]; parts: Map<string, Feature> }) {
+function Board({ tasks, parts, onStarted }: { tasks: Task[]; parts: Map<string, Feature>; onStarted?: (id: string) => void }) {
   const [over, setOver] = useState<Column | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [allDone, setAllDone] = useState(false);
 
   const move = (id: string, to: Column) => {
     const t = tasks.find((x) => x.id === id);
-    if (t && columnOf(t) !== to) updateTask(id, moveToColumn(t, to));
+    if (t && columnOf(t) !== to) {
+      updateTask(id, moveToColumn(t, to));
+      if (to === "doing") onStarted?.(id);
+    }
     setMoving(null);
   };
 

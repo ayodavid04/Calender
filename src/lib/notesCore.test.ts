@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byDay, filterNotes, mergeNotes, noteMarkdown, slug, type Note } from "./notesCore";
+import { byDay, filterNotes, mergeBuildLog, mergeNotes, noteMarkdown, slug, taskCode, type Note } from "./notesCore";
 
 const note = (id: string, patch: Partial<Note> = {}): Note => ({
   id,
@@ -100,5 +100,40 @@ describe("notes", () => {
     expect(md).toContain("Feeling: stuck");
     expect(md).toContain("**David:** got the repo made finally");
     expect(md).toContain("**Claude's write-up:** Made the GitHub repo (AW 0.2).");
+  });
+});
+
+describe("build log", () => {
+  const log = ["# Log", "", "## AW 2.1 Looking around", "", "    my words", "", "## AW 2.3 Trying the API by hand", "", "    ", "", "## AW 2.4 Tables", ""].join("\n");
+  const entry = (id: string, header: string, body = "it worked") => ({ id, header, body, images: [] as string[] });
+
+  it("reads the step number off a task", () => {
+    expect(taskCode("AW 2.3 Try the API by hand")).toBe("AW 2.3");
+    expect(taskCode("MS 0.1 Run the setup script")).toBe("MS 0.1");
+    expect(taskCode("Gym A: push")).toBeNull();
+  });
+
+  it("writes under the header with the same step number and leaves the rest alone", () => {
+    const { text, added } = mergeBuildLog(log, [entry("n1", "AW 2.3 Try the API by hand", "got a 200\nthen page 2")]);
+    expect(added).toBe(1);
+    const lines = text.split("\n");
+    const at = lines.indexOf("## AW 2.3 Trying the API by hand");
+    const next = lines.indexOf("## AW 2.4 Tables");
+    const section = lines.slice(at, next).join("\n");
+    expect(section).toContain("<!-- planner:n1 -->");
+    expect(section).toContain("    got a 200\n    then page 2");
+    expect(text).toContain("## AW 2.1 Looking around\n\n    my words");
+  });
+
+  it("never writes the same note twice", () => {
+    const once = mergeBuildLog(log, [entry("n1", "AW 2.3 x")]).text;
+    const twice = mergeBuildLog(once, [entry("n1", "AW 2.3 x")]);
+    expect(twice.added).toBe(0);
+    expect(twice.text).toBe(once);
+  });
+
+  it("adds a header at the bottom when the task has none, with pictures above the words", () => {
+    const { text } = mergeBuildLog(log, [{ id: "n2", header: "AW 3.1 Write the warehouse SQL", body: "done", images: ["screenshots/build/a.jpg"] }]);
+    expect(text.endsWith("## AW 3.1 Write the warehouse SQL\n\n<!-- planner:n2 -->\n![picture 1](screenshots/build/a.jpg)\n\n    done\n")).toBe(true);
   });
 });

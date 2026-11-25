@@ -92,8 +92,12 @@ export function HomeView() {
   // On a laptop the card fills the space between Now and Priorities: as many as fit, none cut in half.
   const wide = useWide();
   const [showAll, setShowAll] = usePref<boolean>("homeRestOfDay", true);
-  const shown = wide && showAll ? ahead.slice(0, 40) : ahead.slice(0, lastIdx + 1);
-  const hiddenCount = ahead.slice(0, 40).length - (lastIdx + 1);
+  // Laptop: folded, the card shows as many whole rows as fit (no scrolling); opened, the rest of today scrolls.
+  const shown = wide ? ahead.slice(0, 40) : ahead.slice(0, lastIdx + 1);
+  const listBox = useRef<HTMLDivElement>(null);
+  const before = showEarlier ? earlier.length : 0;
+  const fits = useFitCount(listBox, wide && !showAll, shown.length + before);
+  const hiddenCount = wide && !showAll ? Math.max(0, shown.length + before - fits) : 0;
   const comingBox = useRef<HTMLUListElement>(null);
   const comingFits = useFitCount(comingBox, wide, coming.length, "li");
 
@@ -131,7 +135,7 @@ export function HomeView() {
             <section className={`${card} order-3 lg:flex lg:min-h-[180px] lg:flex-1 lg:flex-col lg:overflow-hidden`}>
               <h2 className={cardTitle}>
                 Coming up next
-                {wide && hiddenCount > 0 && (
+                {wide && (showAll || hiddenCount > 0) && (
                   <button onClick={() => setShowAll(!showAll)} className="flex items-center gap-1 text-[12px] font-medium text-muted hover:text-ink">
                     <Icon name={showAll ? "down" : "right"} size={11} />
                     {showAll ? "Hide the rest of today" : `Rest of today (${hiddenCount})`}
@@ -144,7 +148,7 @@ export function HomeView() {
                   Earlier: {earlier.length} block{earlier.length === 1 ? "" : "s"}
                 </button>
               )}
-              <div className="thin-scroll -mr-2 pr-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+              <div ref={listBox} className={`thin-scroll -mr-2 pr-2 lg:min-h-0 lg:flex-1 ${showAll ? "lg:overflow-y-auto" : "lg:overflow-hidden"}`}>
               <ol className="relative pl-[76px] before:absolute before:bottom-2 before:left-[61px] before:top-2 before:w-[2px] before:bg-line">
                 {showEarlier &&
                   earlier.map((b) => (
@@ -153,9 +157,9 @@ export function HomeView() {
                     </TimelineRow>
                   ))}
                 {shown.length === 0 && !showEarlier && <li className="py-1 text-[13px] text-muted">Nothing planned yet.</li>}
-                {shown.map((item) =>
+                {shown.map((item, i) =>
                   item.type === "gap" ? (
-                    <li key={`gap-${item.start}`} className="relative py-[5px]">
+                    <li key={`gap-${item.start}`} className={`relative py-[5px] ${i + before >= fits ? "invisible" : ""}`}>
                       <span className="absolute left-[-76px] top-[11px] w-[44px] text-right text-[12.5px] tabular-nums text-muted">{clock(item.start)}</span>
                       <span className="absolute left-[-20px] top-[12px] h-[10px] w-[10px] rounded-full border-2 border-accent bg-surface" />
                       <span className="block rounded-[var(--radius-md)] border border-dashed border-accent bg-accent-soft px-2.5 py-1.5 text-[12.5px] font-medium text-accent">
@@ -165,6 +169,7 @@ export function HomeView() {
                   ) : (
                     <TimelineRow
                       key={item.b.task.id}
+                      hidden={i + before >= fits}
                       time={item.b.start}
                       small={!isBig(item.b.task)}
                       color={colorOf(item.b.task)}

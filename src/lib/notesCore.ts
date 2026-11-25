@@ -156,3 +156,63 @@ export function noteMarkdown(n: Note, ctx: { taskTitle?: string; partTitle?: str
   n.images.forEach((_, i) => lines.push("", `![picture ${i + 1}](${ctx.imageName ? ctx.imageName(i) : `images/${n.id}-${i}.jpg`})`));
   return lines.join("\n");
 }
+
+// ---------- the build log: notes written under each task's header in the repo's own notes file ----------
+
+/** The step number at the start of a task, e.g. "AW 2.3" from "AW 2.3 Try the API by hand". */
+export function taskCode(title: string): string | null {
+  const m = title.trim().match(/^([A-Za-z]{1,5}\s?\d+(?:\.\d+)*)(?=\s|:|$)/);
+  return m ? m[1].replace(/\s+/, " ").toUpperCase() : null;
+}
+
+export interface BuildLogEntry {
+  /** The note's id: written once, marked so it is never written twice. */
+  id: string;
+  /** The task's title, used as the header when the file has none for it yet. */
+  header: string;
+  body: string;
+  /** Picture paths, relative to the notes file. */
+  images: string[];
+}
+
+const marker = (id: string) => `<!-- planner:${id} -->`;
+
+/**
+ * Adds planner notes to a hand-written build log without touching anything already in it. Each note goes at the
+ * end of the "## " section whose header starts with the same step number (AW 2.3), or whose text matches the task,
+ * and gets a new "## <task>" header at the bottom if there's none. A hidden marker stops it being added twice, so
+ * edits made in the file afterwards are kept.
+ */
+export function mergeBuildLog(text: string, entries: BuildLogEntry[]): { text: string; added: number } {
+  const nl = text.includes("\r\n") ? "\r\n" : "\n";
+  let lines = text.split(/\r?\n/);
+  let added = 0;
+  for (const e of entries) {
+    if (lines.some((l) => l.includes(marker(e.id)))) continue;
+    const block = [
+      marker(e.id),
+      ...e.images.flatMap((p, i) => [`![picture ${i + 1}](${p})`, ""]),
+      ...e.body
+        .trim()
+        .split(/\r?\n/)
+        .map((l) => (l.trim() ? `    ${l}` : "")),
+    ];
+    const code = taskCode(e.header);
+    const norm = (s: string) => s.replace(/^##\s+/, "").trim().toLowerCase();
+    const at = lines.findIndex(
+      (l) => /^##\s/.test(l) && ((code && taskCode(l.replace(/^##\s+/, "")) === code) || norm(l) === e.header.trim().toLowerCase()),
+    );
+    if (at < 0) {
+      while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+      lines = [...lines, "", `## ${e.header.trim()}`, "", ...block, ""];
+    } else {
+      let end = lines.findIndex((l, i) => i > at && /^##?\s/.test(l));
+      if (end < 0) end = lines.length;
+      let last = end;
+      while (last > at + 1 && !lines[last - 1].trim()) last--;
+      lines = [...lines.slice(0, last), "", ...block, "", ...lines.slice(end)];
+    }
+    added++;
+  }
+  return { text: lines.join(nl), added };
+}

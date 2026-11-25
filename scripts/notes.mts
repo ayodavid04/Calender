@@ -2,6 +2,9 @@
 //
 //   npx -y tsx C:/dev/planner/scripts/notes.mts sync            write each project's notes into <its folder>/notes/
 //   npx -y tsx C:/dev/planner/scripts/notes.mts sync --watch    the same, then keep checking once a minute
+//                                                    (and David's notes on a project's tasks go under that task's
+//                                                    "## AW 2.3 ..." header in <folder>/docs/notes.md, his build log)
+//   npx -y tsx C:/dev/planner/scripts/notes.mts sync --dry      show what would go into the build logs, write nothing
 //   npx -y tsx C:/dev/planner/scripts/notes.mts todo            David's notes that have no write-up yet (JSON)
 //   npx -y tsx C:/dev/planner/scripts/notes.mts tidy --file x.json    save write-ups: [{ "id": "...", "tidy": "..." }]
 //   npx -y tsx C:/dev/planner/scripts/notes.mts read [--project AdventureWorks] [--space Career [--section X]] [--days 7]
@@ -16,7 +19,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { NOTE_TYPE_NAMES, noteMarkdown, slug, type Note, type NoteType } from "../src/lib/notesCore";
+import { NOTE_TYPE_NAMES, mergeBuildLog, noteMarkdown, slug, taskCode, type Note, type NoteType } from "../src/lib/notesCore";
 import { sectionPath, withInside } from "../src/lib/spaces";
 import type { List, Project, Task } from "../src/lib/types";
 
@@ -230,13 +233,60 @@ async function writeProject(project: Project, notes: Note[], tasks: Map<string, 
   return wrote;
 }
 
+/**
+ * David's own notes on this project's tasks, added under each task's header in the repo's docs/notes.md (the build
+ * log he keeps in Cursor). Only adds: anything already in the file, and anything he changes there later, is kept.
+ */
+async function writeBuildLog(project: Project, notes: Note[], tasks: Map<string, Task>, dry: boolean) {
+  const file = join(project.folder!, "docs", "notes.md");
+  if (!existsSync(file)) return;
+  const picked = live(notes)
+    .filter((n) => n.project_id === project.id && n.author === "me" && n.task_id && tasks.get(n.task_id)?.projectId === project.id)
+    .reverse(); // oldest first, so they read in order under each header
+  if (!picked.length) return;
+  const shotDir = join(project.folder!, "docs", "screenshots", "build");
+  const entries = [];
+  for (const n of picked) {
+    const task = tasks.get(n.task_id!)!;
+    const code = (taskCode(task.title) ?? "note").replace(/\s+/g, "-");
+    const images: string[] = [];
+    for (let i = 0; i < n.images.length; i++) {
+      const img = n.images[i];
+      const name = `${code}-planner-${n.id.slice(0, 8)}-${i + 1}.jpg`;
+      images.push(`screenshots/build/${name}`);
+      if (dry || !img.path || existsSync(join(shotDir, name))) continue;
+      const { data, error } = await db.storage.from("notes").download(img.path);
+      if (error) {
+        console.log(`  picture on ${n.id} didn't download: ${error.message}`);
+        continue;
+      }
+      mkdirSync(shotDir, { recursive: true });
+      writeFileSync(join(shotDir, name), Buffer.from(await data.arrayBuffer()));
+    }
+    const body = [n.kind === "decision" && n.title ? `Decision: ${n.title}` : "", n.body].filter(Boolean).join("\n");
+    entries.push({ id: n.id, header: task.title, body, images });
+  }
+  const before = readFileSync(file, "utf8");
+  const { text, added } = mergeBuildLog(before, entries);
+  if (!added) return;
+  if (dry) {
+    console.log(`  ${project.name}: would add ${added} note${added === 1 ? "" : "s"} to docs/notes.md`);
+    return;
+  }
+  writeFileSync(file, text);
+  console.log(`  ${project.name}: ${added} note${added === 1 ? "" : "s"} added to docs/notes.md`);
+}
+
 async function sync(onlyProjects?: Set<string>) {
   const { cache } = await pull();
   const { projects, tasks } = await plannerParts(true);
   const taskMap = new Map(tasks.map((t) => [t.id, t]));
   const withFolder = projects.filter((p) => p.folder && (!onlyProjects || onlyProjects.has(p.id)));
   if (!withFolder.length) console.log("No project has a folder set yet (edit a project in the planner, Folder on your laptop).");
-  for (const p of withFolder) await writeProject(p, cache.notes, taskMap);
+  for (const p of withFolder) {
+    if (!has("dry")) await writeProject(p, cache.notes, taskMap);
+    await writeBuildLog(p, cache.notes, taskMap, has("dry"));
+  }
 }
 
 async function watch() {
