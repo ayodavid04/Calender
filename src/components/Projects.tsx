@@ -358,7 +358,7 @@ function PartsBar({ project, tasks, shown, onPick }: { project: Project; tasks: 
   );
 }
 
-type NotesTab = "part" | "all" | "task" | "decision";
+type NotesTab = "part" | "all" | "decision";
 
 /** The project's notes beside its board: the part you're looking at, or all of them. Write one at the bottom. */
 function ProjectNotes({
@@ -405,7 +405,6 @@ function ProjectNotes({
           {([
             ...(part ? [{ value: "part", label: "This part" }] : []),
             { value: "all", label: `All ${mine.length || ""}` },
-            { value: "task", label: "By task" },
             { value: "decision", label: `Decisions ${decisions || ""}` },
           ] as { value: NotesTab; label: string }[]).map((t) => (
             <button
@@ -419,8 +418,8 @@ function ProjectNotes({
         </nav>
       </div>
       <div className="thin-scroll max-h-[520px] flex-1 overflow-y-auto px-4 lg:max-h-none">
-        {tab === "task" ? (
-          <ByTask notes={mine} tasks={state.tasks} />
+        {tab === "all" ? (
+          <OrderedNotes notes={mine} tasks={state.tasks} compact empty="No notes on this project yet." />
         ) : (
           <NoteFeed notes={shown} compact empty={tab === "part" && partTitle ? `Nothing on ${partTitle} yet.` : "No notes on this project yet."} />
         )}
@@ -468,27 +467,19 @@ function ProjectNotes({
   );
 }
 
+type NotesOrder = "newest" | "number" | "done";
+
 /**
- * Notes grouped under their task, like headers in a build log. Sorted by step number (AW 1.1, 1.2, 2.1...) or in the
- * order you did them (the first note on each task). Notes with no task last.
+ * All of a project's notes, in the order picked: newest first, or under their task like headers in a build log,
+ * by step number (AW 1.1, 1.2, 2.1...) or in the order you did them (the first note on each task). Remembered.
  */
-function ByTask({ notes, tasks }: { notes: Note[]; tasks: Task[] }) {
-  const [order, setOrder] = usePref<"number" | "done">("byTaskOrder", "number");
-  const byId = new Map(tasks.map((t) => [t.id, t]));
-  const groups = new Map<string, Note[]>();
-  for (const n of notes) {
-    const key = n.task_id && byId.has(n.task_id) ? n.task_id : "";
-    groups.set(key, [...(groups.get(key) ?? []), n]);
-  }
-  const title = (key: string) => (key ? byId.get(key)!.title : "Not about one task");
-  const first = (key: string) => groups.get(key)!.reduce((m, n) => (n.created_at < m ? n.created_at : m), "9999");
-  const byNumber = (a: string, b: string) => (taskCode(title(a)) ?? title(a)).localeCompare(taskCode(title(b)) ?? title(b), undefined, { numeric: true });
-  const keys = [...groups.keys()].sort((a, b) => (!a ? 1 : !b ? -1 : order === "number" ? byNumber(a, b) : first(a) < first(b) ? -1 : 1));
-  if (!notes.length) return <div className="py-8 text-center text-[13.5px] text-muted">No notes on this project yet.</div>;
+function OrderedNotes({ notes, tasks, compact = false, empty }: { notes: Note[]; tasks: Task[]; compact?: boolean; empty: string }) {
+  const [order, setOrder] = usePref<NotesOrder>("notesOrder", "newest");
   return (
-    <div className="pb-2">
-      <div className="mt-2 flex gap-1 text-[12px]">
+    <div>
+      <div className="mt-2 flex flex-wrap gap-1 text-[12px]">
         {([
+          ["newest", "Newest first"],
           ["number", "1, 2, 3"],
           ["done", "Order I did them"],
         ] as const).map(([value, label]) => (
@@ -501,11 +492,31 @@ function ByTask({ notes, tasks }: { notes: Note[]; tasks: Task[] }) {
           </button>
         ))}
       </div>
+      {order === "newest" ? <NoteFeed notes={notes} compact={compact} empty={empty} /> : <ByTask notes={notes} tasks={tasks} order={order} compact={compact} empty={empty} />}
+    </div>
+  );
+}
+
+/** Notes grouped under their task, sorted by step number or by when each task got its first note. No task last. */
+function ByTask({ notes, tasks, order, compact, empty }: { notes: Note[]; tasks: Task[]; order: "number" | "done"; compact: boolean; empty: string }) {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const groups = new Map<string, Note[]>();
+  for (const n of notes) {
+    const key = n.task_id && byId.has(n.task_id) ? n.task_id : "";
+    groups.set(key, [...(groups.get(key) ?? []), n]);
+  }
+  const title = (key: string) => (key ? byId.get(key)!.title : "Not about one task");
+  const first = (key: string) => groups.get(key)!.reduce((m, n) => (n.created_at < m ? n.created_at : m), "9999");
+  const byNumber = (a: string, b: string) => (taskCode(title(a)) ?? title(a)).localeCompare(taskCode(title(b)) ?? title(b), undefined, { numeric: true });
+  const keys = [...groups.keys()].sort((a, b) => (!a ? 1 : !b ? -1 : order === "number" ? byNumber(a, b) : first(a) < first(b) ? -1 : 1));
+  if (!notes.length) return <div className="py-8 text-center text-[13.5px] text-muted">{empty}</div>;
+  return (
+    <div className="pb-2">
       {keys.map((key) => (
         <section key={key || "none"} className="mt-4 first:mt-2">
           <h3 className="border-b border-line pb-1 text-[14px] font-semibold leading-snug">{title(key)}</h3>
           {[...groups.get(key)!].reverse().map((n) => (
-            <NotePost key={n.id} note={n} compact />
+            <NotePost key={n.id} note={n} compact={compact} />
           ))}
         </section>
       ))}
@@ -517,6 +528,7 @@ type FullShow = "all" | "decision" | "evidence" | "session" | "claude" | `part:$
 
 /** The notes opened out: pick by kind or by part, read them at full size, and see how they land in the repo. */
 function ProjectNotesFull({ project, linkTask, onBack, onMenu }: { project: Project; linkTask?: Task; onBack: () => void; onMenu: () => void }) {
+  const state = useAppState();
   const { notes } = useNotes();
   const mine = useMemo(() => filterNotes(notes, { project: project.id }), [notes, project.id]);
   const [show, setShow] = useState<FullShow>("all");
@@ -574,7 +586,7 @@ function ProjectNotesFull({ project, linkTask, onBack, onMenu }: { project: Proj
         </header>
         <div className="thin-scroll flex-1 overflow-y-auto px-4 md:px-8">
           <div className="mx-auto max-w-[760px]">
-            <NoteFeed notes={shown} empty="No notes here yet." />
+            {show === "all" ? <OrderedNotes notes={mine} tasks={state.tasks} empty="No notes here yet." /> : <NoteFeed notes={shown} empty="No notes here yet." />}
           </div>
         </div>
         <div className="px-3 pb-[calc(4.75rem+env(safe-area-inset-bottom))] pt-1 md:px-8 md:pb-5">
