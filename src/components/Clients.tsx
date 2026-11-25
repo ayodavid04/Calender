@@ -31,9 +31,11 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
   // Folded-shut clients, and projects opened to show their parts, are remembered on this device.
   const [shut, setShut] = usePref<string[]>("crmShut", []);
   const [partsOpen, setPartsOpen] = usePref<string[]>("partsOpen", []);
-  // Spaces and sections folded shut. Like clients, they start open so the sections are in view.
-  const [spacesShut, setSpacesShut] = usePref<string[]>("spacesShut", []);
-  const [sectionsShut, setSectionsShut] = usePref<string[]>("sectionsShut", []);
+  // Spaces start folded so the sidebar has room for what comes next: the Spaces heading opens the group,
+  // each space drops down to its sections, each section to its own. What's opened is remembered on this device.
+  const [spacesGroupOpen, setSpacesGroupOpen] = usePref<boolean>("spacesGroupOpen", true);
+  const [spacesOpen, setSpacesOpen] = usePref<string[]>("spacesOpen", []);
+  const [sectionsOpen, setSectionsOpen] = usePref<string[]>("sectionsOpen", []);
   const toggle = (ids: string[], set: (v: string[]) => void, id: string) => set(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
 
   const row = (place: Place, text: React.ReactNode, lead: React.ReactNode, right?: React.ReactNode) => (
@@ -164,28 +166,35 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
         {personal.map(projectRow)}
       </div>
 
-      {heading("Spaces", addButton(() => ui.openList(), "New space"))}
-      <div className="space-y-px">
+      {heading(
+        <button onClick={() => setSpacesGroupOpen(!spacesGroupOpen)} aria-expanded={spacesGroupOpen} className="-ml-1 flex items-center gap-1 hover:text-ink">
+          <Icon name={spacesGroupOpen ? "down" : "right"} size={11} />
+          Spaces
+          {!spacesGroupOpen && <span className="tabular-nums">· {lists.length}</span>}
+        </button>,
+        addButton(() => ui.openList(), "New space"),
+      )}
+      {spacesGroupOpen && <div className="space-y-px">
         {/* Each list is a space now: its notes feed, with its to-dos one tab across. Tags stay out of sight.
             A space with sections (Travinyx > Leads, Trading > Gold > Claude's calls) folds open to them. */}
         {lists.map((l) => {
           const top = childrenOf(l, null);
-          const isOpen = !spacesShut.includes(l.id);
+          const isOpen = spacesOpen.includes(l.id);
           return (
             <div key={l.id}>
               <div className="flex items-center">
-                {top.length > 0 ? fold(isOpen, () => toggle(spacesShut, setSpacesShut, l.id), l.name) : <span className="w-[20px] shrink-0" />}
+                {top.length > 0 ? fold(isOpen, () => toggle(spacesOpen, setSpacesOpen, l.id), l.name) : <span className="w-[20px] shrink-0" />}
                 {row(spacePlace(l.id), l.name, listDot(l.color), count(countFor(`list:${l.id}`, state, today)))}
               </div>
               {isOpen && top.length > 0 && (
                 <div className="ml-[30px] space-y-px border-l border-line pl-0.5">
                   {top.map((sec) => {
                     const inner = childrenOf(l, sec.id);
-                    const secOpen = !sectionsShut.includes(sec.id);
+                    const secOpen = sectionsOpen.includes(sec.id);
                     return (
                       <div key={sec.id}>
                         <div className="flex items-center">
-                          {inner.length > 0 ? fold(secOpen, () => toggle(sectionsShut, setSectionsShut, sec.id), sec.name) : <span className="w-[20px] shrink-0" />}
+                          {inner.length > 0 ? fold(secOpen, () => toggle(sectionsOpen, setSectionsOpen, sec.id), sec.name) : <span className="w-[20px] shrink-0" />}
                           {row(spacePlace(l.id, sec.id), <span className="text-[13px]">{sec.name}</span>, <span className="h-[5px] w-[5px] rounded-full bg-line-strong" />)}
                         </div>
                         {secOpen && inner.length > 0 && (
@@ -205,7 +214,7 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
             </div>
           );
         })}
-      </div>
+      </div>}
 
       <div className="flex-1" />
       <div className="mt-5 space-y-px">
