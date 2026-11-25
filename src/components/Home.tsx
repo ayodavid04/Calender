@@ -3,14 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { moveLater, toggleDone, useAppState } from "@/lib/store";
 import { fmtDay, fmtDuration, fmtTime, hm, todayYmd } from "@/lib/dates";
-import { blocksOn, comingUp, freeGaps, gapCandidates, isBig, overdueSplit, priorityBoxes, splitDay, type Block, type Coming } from "@/lib/home";
-import { BOXES, type Box } from "@/lib/matrix";
+import { blocksOn, comingUp, freeGaps, gapCandidates, isBig, overdueSplit, splitDay, type Block, type Coming } from "@/lib/home";
 import { nextUp, projectColor, projectTasks, sortProjects } from "@/lib/projects";
 import type { Task } from "@/lib/types";
 import { startFocus } from "./Focus";
 import { Icon } from "./Icon";
 import { outlineButton, primaryButton } from "./Sheet";
-import { Chip, shortName } from "./Matrix";
 import { INBOX_COLOR, useNow, usePref, useUI } from "./ui";
 
 const MIN = 60000;
@@ -24,6 +22,9 @@ function inTime(ms: number): string {
 const clock = (ms: number) => fmtTime(hm(new Date(ms)));
 
 const card = "rounded-[var(--radius-lg)] border border-line bg-surface px-4 py-3.5 md:px-5 md:py-4";
+/** How far ahead Home looks. */
+const WINDOW_HOURS = 4;
+
 const cardTitle = "mb-2.5 flex items-center justify-between gap-2 text-[13px] font-medium text-muted";
 
 /** The first screen: what's on now, the rest of today, a free gap to use, and what's coming. */
@@ -48,6 +49,7 @@ export function HomeView() {
   const clients = new Map((state.clients ?? []).map((c) => [c.id, c]));
 
   const [showEarlier, setShowEarlier] = useState(false);
+  const [showLater, setShowLater] = useState(false);
   const title = new Date(now).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 
   // One plain sentence: what's on, the next free time, the nearest countdown.
@@ -72,6 +74,11 @@ export function HomeView() {
     ...rest.map((b) => ({ type: "block" as const, b })),
     ...gaps.filter((g) => g.start > now + MIN || !current).map((g) => ({ type: "gap" as const, start: g.start, end: g.end })),
   ].sort((a, b) => (a.type === "block" ? a.b.start : a.start) - (b.type === "block" ? b.b.start : b.start));
+  // Only the next few hours, so Home fits without scrolling. The rest of the day is one tap away.
+  const horizon = now + WINDOW_HOURS * 60 * MIN;
+  const soon = timeline.filter((item) => (item.type === "block" ? item.b.start : item.start) < horizon);
+  const later = timeline.length - soon.length;
+  const shown = showLater ? timeline : soon;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -105,7 +112,7 @@ export function HomeView() {
             </div>
 
             <section className={`${card} order-3`}>
-              <h2 className={cardTitle}>Rest of today</h2>
+              <h2 className={cardTitle}>Next {WINDOW_HOURS} hours</h2>
               {earlier.length > 0 && (
                 <button onClick={() => setShowEarlier(!showEarlier)} className="mb-2 flex items-center gap-1 text-[12.5px] text-muted hover:text-ink">
                   <Icon name={showEarlier ? "down" : "right"} size={12} />
@@ -119,8 +126,8 @@ export function HomeView() {
                       {b.task.title}
                     </TimelineRow>
                   ))}
-                {timeline.length === 0 && !showEarlier && <li className="py-1 text-[13px] text-muted">Nothing else today.</li>}
-                {timeline.map((item) =>
+                {shown.length === 0 && !showEarlier && <li className="py-1 text-[13px] text-muted">{later ? `Nothing in the next ${WINDOW_HOURS} hours.` : "Nothing else today."}</li>}
+                {shown.map((item) =>
                   item.type === "gap" ? (
                     <li key={`gap-${item.start}`} className="relative py-[5px]">
                       <span className="absolute left-[-76px] top-[11px] w-[44px] text-right text-[12.5px] tabular-nums text-muted">{clock(item.start)}</span>
@@ -143,6 +150,12 @@ export function HomeView() {
                   ),
                 )}
               </ol>
+              {later > 0 && (
+                <button onClick={() => setShowLater(!showLater)} className="mt-1.5 flex items-center gap-1 text-[12.5px] text-muted hover:text-ink">
+                  <Icon name={showLater ? "down" : "right"} size={12} />
+                  {showLater ? "Just the next few hours" : `Rest of today: ${later} more`}
+                </button>
+              )}
               {untimed.length > 0 && (
                 <div className="mt-3 border-t border-line pt-2.5">
                   <p className="mb-1 text-[12px] text-muted">Also today, no time set</p>
@@ -156,14 +169,11 @@ export function HomeView() {
               )}
             </section>
 
-            <div className="order-5 min-w-0">
-              <PrioritiesCard today={today} />
-            </div>
           </div>
 
           <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
             <div className="order-2 min-w-0 empty:hidden">
-              <GapCard gap={gaps[0]} candidates={gapCandidates(state, today, now)} today={today} now={now} />
+              <GapCard gap={gaps[0]} candidates={gapCandidates(state, today, now, projects.map((x) => x.next!), overdue.matters)} today={today} now={now} />
             </div>
 
             {coming.length > 0 && (
@@ -201,79 +211,6 @@ export function HomeView() {
 
       </div>
     </div>
-  );
-}
-
-const BOX_LABEL: Record<Box, { title: string; tone: string }> = {
-  do: { title: "Do now", tone: "var(--danger)" },
-  plan: { title: "Plan it", tone: "var(--accent)" },
-  quick: { title: "Quick, or hand off", tone: "var(--warn)" },
-  later: { title: "Later, or drop it", tone: "var(--ink-2)" },
-};
-
-/** The four Priorities boxes, the top 3 of each. Chips narrow it to a list or project; the rest is on Priorities. */
-function PrioritiesCard({ today }: { today: string }) {
-  const state = useAppState();
-  const ui = useUI();
-  const [saved, setFilter] = usePref<string | null>("matrixFilter", null);
-  const lists = [...state.lists].sort((a, b) => a.order - b.order);
-  const projects = sortProjects(state.projects ?? []).filter((p) => p.status !== "done");
-  const filter = saved && (lists.some((l) => `list:${l.id}` === saved) || projects.some((p) => `project:${p.id}` === saved)) ? saved : null;
-  const boxes = useMemo(() => priorityBoxes(state, today, filter), [state, today, filter]);
-  return (
-    <section className={card}>
-      <h2 className="mb-2.5 flex items-center justify-between gap-2">
-        <span className="text-[15px] font-semibold">Priorities</span>
-        <button onClick={() => ui.go("matrix")} className="text-[13px] font-medium text-accent hover:underline">
-          Open Priorities
-        </button>
-      </h2>
-      <div className="mb-3 flex flex-wrap gap-1.5 [&>*]:shrink-0">
-        <Chip on={!filter} onClick={() => setFilter(null)}>
-          Everything
-        </Chip>
-        {lists.map((l) => (
-          <Chip key={l.id} on={filter === `list:${l.id}`} onClick={() => setFilter(`list:${l.id}`)}>
-            <span className="h-[7px] w-[7px] rounded-full" style={{ background: l.color }} />
-            {l.name}
-          </Chip>
-        ))}
-        {projects.map((p) => (
-          <Chip key={p.id} on={filter === `project:${p.id}`} onClick={() => setFilter(`project:${p.id}`)}>
-            <span className="h-[7px] w-[7px] rounded-[2px]" style={{ background: projectColor(p, state.projects ?? []) }} />
-            {(p.clientId && (state.clients ?? []).find((c) => c.id === p.clientId)?.business) || shortName(p.name)}
-          </Chip>
-        ))}
-      </div>
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        {BOXES.map(({ id }) => {
-          const tasks = boxes[id];
-          return (
-            <div key={id} className="min-w-0 rounded-[var(--radius-md)] bg-sunken px-3 py-2.5">
-              <h3 className="mb-1 flex justify-between text-[12.5px] font-semibold" style={{ color: BOX_LABEL[id].tone }}>
-                {BOX_LABEL[id].title}
-                <span className="font-medium tabular-nums text-muted">{tasks.length || ""}</span>
-              </h3>
-              {tasks.length === 0 && <p className="py-1 text-[13px] text-muted">Nothing here</p>}
-              {tasks.slice(0, 3).map((t) => (
-                <button
-                  key={t.id}
-                  onClick={() => ui.openEdit(t.id)}
-                  className="block w-full truncate border-t border-line py-[5px] text-left text-[13px] first-of-type:border-t-0 hover:text-accent"
-                >
-                  {t.title}
-                </button>
-              ))}
-              {tasks.length > 3 && (
-                <button onClick={() => ui.go("matrix")} className="pt-0.5 text-[12px] font-medium text-accent hover:underline">
-                  +{tasks.length - 3} more
-                </button>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </section>
   );
 }
 
@@ -371,7 +308,7 @@ function TimelineRow({
   );
 }
 
-/** Shows up only when there's free time today and something from today didn't get done. */
+/** Shows whenever there is free time today: 25 minutes on something that matters. */
 function GapCard({ gap, candidates, today, now }: { gap?: { start: number; end: number }; candidates: Task[]; today: string; now: number }) {
   const ui = useUI();
   const [dismissed, setDismissed] = usePref<string | null>("gapDismissed", null);
@@ -388,7 +325,7 @@ function GapCard({ gap, candidates, today, now }: { gap?: { start: number; end: 
         </span>
       </h2>
       <p className="font-display text-[16px] font-semibold leading-snug">25 minutes on {t.title}?</p>
-      <p className="mt-1 text-[13px] text-ink-2">{t.time ? "It was on today and didn't get done." : "It's on today with no time set."} Even part of it counts.</p>
+      <p className="mt-1 text-[13px] text-ink-2">{t.day !== today ? (t.projectId ? "The next step on the project." : "Overdue, and it still matters.") : t.time ? "It was on today and didn't get done." : "It's on today with no time set."} Even part of it counts.</p>
       <div className="mt-3.5 flex flex-wrap gap-2">
         <button
           className={primaryButton}

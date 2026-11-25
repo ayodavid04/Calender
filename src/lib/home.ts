@@ -133,15 +133,17 @@ export function comingUp(state: AppState, today: string, days = 7): Coming[] {
 
 /**
  * What to suggest for a free gap: today's to-dos with no time first, then today's blocks
- * that ended without being done. Routine blocks come last.
+ * that ended without being done (routine blocks last). With none of those, each project's next step,
+ * then overdue to-dos that still matter, so a free gap always has a 25 minute offer.
  */
-export function gapCandidates(state: AppState, today: string, now: number): Task[] {
+export function gapCandidates(state: AppState, today: string, now: number, nextSteps: Task[] = [], overdue: Task[] = []): Task[] {
   const open = state.tasks.filter((t) => t.status === "todo" && t.day === today);
   const untimed = open.filter((t) => !t.time).sort((a, b) => b.priority - a.priority);
   const missed = open
     .filter((t) => t.time && toDate(today, t.time).getTime() + t.duration * MIN <= now)
     .sort((a, b) => Number(!!a.routineId) - Number(!!b.routineId) || b.priority - a.priority);
-  return [...untimed, ...missed];
+  const seen = new Set<string>();
+  return [...untimed, ...missed, ...nextSteps, ...overdue].filter((t) => !seen.has(t.id) && !!seen.add(t.id));
 }
 
 /**
