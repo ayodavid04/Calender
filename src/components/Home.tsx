@@ -27,6 +27,8 @@ const clock = (ms: number) => fmtTime(hm(new Date(ms)));
 const card = "rounded-[var(--radius-lg)] border border-line bg-surface px-4 py-3.5 md:px-5 md:py-4";
 /** How far ahead Home looks. */
 const WINDOW_HOURS = 4;
+/** Always show at least this many things coming, however far off. */
+const MIN_NEXT = 4;
 
 const cardTitle = "mb-2.5 flex items-center justify-between gap-2 text-[13px] font-medium text-muted";
 
@@ -76,10 +78,19 @@ export function HomeView() {
     ...rest.map((b) => ({ type: "block" as const, b })),
     ...gaps.filter((g) => g.start > now + MIN || !current).map((g) => ({ type: "gap" as const, start: g.start, end: g.end })),
   ].sort((a, b) => (a.type === "block" ? a.b.start : a.start) - (b.type === "block" ? b.b.start : b.start));
-  // Only the next few hours, so Home fits without scrolling. The rest of the day is one tap away.
+  // What's coming next: everything in the next few hours, and always at least the next few things, even if
+  // they're later (asleep till 8? it shows the morning). Late at night it runs on into tomorrow. Never the whole day.
   const horizon = now + WINDOW_HOURS * 60 * MIN;
-  const soon = timeline.filter((item) => (item.type === "block" ? item.b.start : item.start) < horizon);
-  const shown = soon;
+  const tomorrowDay = todayYmd(new Date(now + 86400000));
+  const tomorrow = useMemo(() => blocksOn(state, tomorrowDay), [state, tomorrowDay]);
+  const ahead = [...timeline, ...tomorrow.map((b) => ({ type: "block" as const, b }))];
+  let lastIdx = -1;
+  let blocksSeen = 0;
+  ahead.forEach((item, i) => {
+    if (item.type === "block") blocksSeen++;
+    if ((item.type === "block" ? item.b.start : item.start) < horizon || (item.type === "block" && blocksSeen <= MIN_NEXT)) lastIdx = i;
+  });
+  const shown = ahead.slice(0, lastIdx + 1);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -113,7 +124,7 @@ export function HomeView() {
             </div>
 
             <section className={`${card} thin-scroll order-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto`}>
-              <h2 className={cardTitle}>Next {WINDOW_HOURS} hours</h2>
+              <h2 className={cardTitle}>Coming up next</h2>
               {earlier.length > 0 && (
                 <button onClick={() => setShowEarlier(!showEarlier)} className="mb-2 flex items-center gap-1 text-[12.5px] text-muted hover:text-ink">
                   <Icon name={showEarlier ? "down" : "right"} size={12} />
@@ -127,7 +138,7 @@ export function HomeView() {
                       {b.task.title}
                     </TimelineRow>
                   ))}
-                {shown.length === 0 && !showEarlier && <li className="py-1 text-[13px] text-muted">Nothing in the next {WINDOW_HOURS} hours.</li>}
+                {shown.length === 0 && !showEarlier && <li className="py-1 text-[13px] text-muted">Nothing planned yet.</li>}
                 {shown.map((item) =>
                   item.type === "gap" ? (
                     <li key={`gap-${item.start}`} className="relative py-[5px]">
@@ -143,7 +154,7 @@ export function HomeView() {
                       time={item.b.start}
                       small={!isBig(item.b.task)}
                       color={colorOf(item.b.task)}
-                      sub={isBig(item.b.task) ? `${fmtDuration(item.b.task.duration)}, ${inTime(item.b.start - now)}` : undefined}
+                      sub={item.b.task.day !== today ? `Tomorrow${isBig(item.b.task) ? `, ${fmtDuration(item.b.task.duration)}` : ""}` : isBig(item.b.task) ? `${fmtDuration(item.b.task.duration)}, ${inTime(item.b.start - now)}` : undefined}
                       onClick={() => ui.openEdit(item.b.task.id)}
                     >
                       {item.b.task.title}
@@ -157,7 +168,7 @@ export function HomeView() {
                   {untimed.map((t) => (
                     <button key={t.id} onClick={() => ui.openEdit(t.id)} className="flex w-full items-center gap-2 py-1 text-left text-[13px] text-ink-2 hover:text-ink">
                       <span className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ background: colorOf(t) }} />
-                      <span className="truncate">{t.title}</span>
+                      <span className="break-words">{t.title}</span>
                     </button>
                   ))}
                 </div>
@@ -191,13 +202,13 @@ export function HomeView() {
                 <ul>
                   {projects.map(({ p, next }) => (
                     <li key={p.id} className="border-t border-line first:border-t-0">
-                      <button onClick={() => ui.go(`project:${p.id}`)} className="flex w-full items-center gap-3 py-2 text-left">
-                        <span className="flex w-[120px] shrink-0 items-center gap-2 truncate text-[12.5px] text-muted">
+                      <button onClick={() => ui.go(`project:${p.id}`)} className="flex w-full items-start gap-3 py-2 text-left">
+                        <span className="flex w-[120px] shrink-0 items-center gap-2 truncate pt-px text-[12.5px] text-muted">
                           <span className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ background: projectColor(p, state.projects ?? []) }} />
                           <span className="truncate">{p.clientId ? clients.get(p.clientId)?.business || p.name : p.name}</span>
                         </span>
-                        <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink">{next!.title}</span>
-                        <Icon name="right" size={14} className="shrink-0 text-muted" />
+                        <span className="min-w-0 flex-1 break-words text-[13.5px] text-ink">{next!.title}</span>
+                        <Icon name="right" size={14} className="mt-[3px] shrink-0 text-muted" />
                       </button>
                     </li>
                   ))}
@@ -273,7 +284,7 @@ function PrioritiesCard({ today }: { today: string }) {
                 <button
                   key={t.id}
                   onClick={() => ui.openEdit(t.id)}
-                  className="block w-full truncate border-t border-line py-[5px] text-left text-[13px] first-of-type:border-t-0 hover:text-accent"
+                  className="block w-full break-words border-t border-line py-[5px] text-left text-[13px] first-of-type:border-t-0 hover:text-accent"
                 >
                   {t.title}
                 </button>
@@ -468,7 +479,7 @@ function ComingRow({ c, today, onClick }: { c: Coming; today: string; onClick: (
           {fmtDay(c.day)}
           {c.time ? ` ${fmtTime(c.time)}` : ""}
         </span>
-        <span className={`min-w-0 flex-1 truncate text-[13.5px] ${c.kind === "countdown" ? "font-semibold text-ink" : "text-ink"}`}>{c.title}</span>
+        <span className={`min-w-0 flex-1 break-words text-[13.5px] ${c.kind === "countdown" ? "font-semibold text-ink" : "text-ink"}`}>{c.title}</span>
         {c.kind === "countdown" ? (
           <span className="shrink-0 text-[12px] font-semibold text-accent">{days} day{days === 1 ? "" : "s"}</span>
         ) : (
