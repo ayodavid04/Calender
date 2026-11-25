@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { moveLater, toggleDone, useAppState } from "@/lib/store";
 import { fmtDay, fmtDuration, fmtTime, hm, todayYmd } from "@/lib/dates";
 import { blocksOn, comingUp, freeGaps, gapCandidates, isBig, overdueSplit, priorityBoxes, splitDay, type Block, type Coming } from "@/lib/home";
@@ -90,7 +90,12 @@ export function HomeView() {
     if (item.type === "block") blocksSeen++;
     if ((item.type === "block" ? item.b.start : item.start) < horizon || (item.type === "block" && blocksSeen <= MIN_NEXT)) lastIdx = i;
   });
-  const shown = ahead.slice(0, lastIdx + 1);
+  // On a laptop the card fills the space between Now and Priorities: as many as fit, none cut in half.
+  const wide = useWide();
+  const shown = wide ? ahead.slice(0, 40) : ahead.slice(0, lastIdx + 1);
+  const listBox = useRef<HTMLDivElement>(null);
+  const before = showEarlier ? earlier.length : 0;
+  const fits = useFitCount(listBox, wide, shown.length + before);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -123,7 +128,7 @@ export function HomeView() {
               <NowCard current={current} next={rest[0]} now={now} listName={listName} />
             </div>
 
-            <section className={`${card} thin-scroll order-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto`}>
+            <section className={`${card} order-3 lg:flex lg:min-h-[180px] lg:flex-1 lg:flex-col lg:overflow-hidden`}>
               <h2 className={cardTitle}>Coming up next</h2>
               {earlier.length > 0 && (
                 <button onClick={() => setShowEarlier(!showEarlier)} className="mb-2 flex items-center gap-1 text-[12.5px] text-muted hover:text-ink">
@@ -131,6 +136,7 @@ export function HomeView() {
                   Earlier: {earlier.length} block{earlier.length === 1 ? "" : "s"}
                 </button>
               )}
+              <div ref={listBox} className="lg:min-h-0 lg:flex-1 lg:overflow-hidden">
               <ol className="relative pl-[76px] before:absolute before:bottom-2 before:left-[61px] before:top-2 before:w-[2px] before:bg-line">
                 {showEarlier &&
                   earlier.map((b) => (
@@ -139,9 +145,9 @@ export function HomeView() {
                     </TimelineRow>
                   ))}
                 {shown.length === 0 && !showEarlier && <li className="py-1 text-[13px] text-muted">Nothing planned yet.</li>}
-                {shown.map((item) =>
+                {shown.map((item, i) =>
                   item.type === "gap" ? (
-                    <li key={`gap-${item.start}`} className="relative py-[5px]">
+                    <li key={`gap-${item.start}`} className={`relative py-[5px] ${i + before >= fits ? "invisible" : ""}`}>
                       <span className="absolute left-[-76px] top-[11px] w-[44px] text-right text-[12.5px] tabular-nums text-muted">{clock(item.start)}</span>
                       <span className="absolute left-[-20px] top-[12px] h-[10px] w-[10px] rounded-full border-2 border-accent bg-surface" />
                       <span className="block rounded-[var(--radius-md)] border border-dashed border-accent bg-accent-soft px-2.5 py-1.5 text-[12.5px] font-medium text-accent">
@@ -151,6 +157,7 @@ export function HomeView() {
                   ) : (
                     <TimelineRow
                       key={item.b.task.id}
+                      hidden={i + before >= fits}
                       time={item.b.start}
                       small={!isBig(item.b.task)}
                       color={colorOf(item.b.task)}
@@ -162,8 +169,9 @@ export function HomeView() {
                   ),
                 )}
               </ol>
+              </div>
               {untimed.length > 0 && (
-                <div className="mt-3 border-t border-line pt-2.5">
+                <div className="mt-3 shrink-0 border-t border-line pt-2.5">
                   <p className="mb-1 text-[12px] text-muted">Also today, no time set</p>
                   {untimed.map((t) => (
                     <button key={t.id} onClick={() => ui.openEdit(t.id)} className="flex w-full items-center gap-2 py-1 text-left text-[13px] text-ink-2 hover:text-ink">
@@ -339,6 +347,46 @@ function HardCard({ today }: { today: string }) {
   );
 }
 
+/** True on a laptop-width screen (Tailwind lg), where Home fits the screen instead of scrolling. */
+function useWide(): boolean {
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const on = () => setWide(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return wide;
+}
+
+/**
+ * How many rows of the list fit inside `box` without being cut off. Every row stays laid out (the ones that
+ * don't fit are only made invisible), so measuring never changes the layout it measures.
+ */
+function useFitCount(box: React.RefObject<HTMLDivElement | null>, on: boolean, count: number): number {
+  const [fits, setFits] = useState(Infinity);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!on || !el) return;
+    const measure = () => {
+      const limit = el.getBoundingClientRect().bottom;
+      const rows = [...el.querySelectorAll("ol > li")] as HTMLElement[];
+      let n = 0;
+      for (const r of rows) {
+        if (r.getBoundingClientRect().bottom > limit + 0.5) break;
+        n++;
+      }
+      setFits(n);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [box, on, count]);
+  return on ? fits : Infinity;
+}
+
 /** The time, moving on exactly when the minute changes. */
 function LiveClock({ className }: { className?: string }) {
   const [t, setT] = useState(() => Date.now());
@@ -406,6 +454,7 @@ function TimelineRow({
   done,
   color,
   sub,
+  hidden,
   onClick,
   children,
 }: {
@@ -415,11 +464,13 @@ function TimelineRow({
   done?: boolean;
   color: string;
   sub?: string;
+  /** Laid out but not shown: it didn't fit in the card. */
+  hidden?: boolean;
   onClick: () => void;
   children: React.ReactNode;
 }) {
   return (
-    <li className={`relative ${small ? "py-[5px]" : "py-[7px]"} ${faded ? "opacity-60" : ""}`}>
+    <li className={`relative ${small ? "py-[5px]" : "py-[7px]"} ${faded ? "opacity-60" : ""} ${hidden ? "invisible" : ""}`}>
       <span className={`absolute left-[-76px] w-[44px] text-right tabular-nums text-muted ${small ? "top-[6px] text-[11.5px]" : "top-[9px] text-[12.5px]"}`}>{clock(time)}</span>
       <span
         className={`absolute rounded-full border-2 ${small ? "left-[-19px] top-[11px] h-[8px] w-[8px] bg-surface" : "left-[-20px] top-[13px] h-[10px] w-[10px]"}`}
