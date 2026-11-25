@@ -267,6 +267,9 @@ async function importBuildLog(project: Project, notes: Note[], tasks: Task[], dr
   const theirs = tasks.filter((t) => t.projectId === project.id);
   const me = await myId();
   let changed = 0;
+  // Notes from the file keep the file's order (the order he did them in): each one is stamped just after the one
+  // above it, so a batch read in at once doesn't all land on the same second.
+  let prev = "";
   for (const sec of sections) {
     const id = buildLogId(project.id, sec.code);
     owned.add(id);
@@ -296,11 +299,15 @@ async function importBuildLog(project: Project, notes: Note[], tasks: Task[], dr
     }
     // A header with only a placeholder picture (not taken yet) and no words isn't a note yet.
     if (!sec.body.trim() && !images.length) continue;
+    let createdAt = old && !old.deleted_at ? old.created_at : new Date().toISOString();
+    if (prev && Date.parse(createdAt) <= Date.parse(prev)) createdAt = new Date(Date.parse(prev) + 1000).toISOString();
+    prev = createdAt;
     const same =
       old &&
       !old.deleted_at &&
       old.body === sec.body &&
       old.task_id === (task?.id ?? null) &&
+      Date.parse(old.created_at) === Date.parse(createdAt) &&
       JSON.stringify(old.images.map((x) => x.path)) === JSON.stringify(images.map((x) => x.path));
     if (same) continue;
     changed++;
@@ -324,7 +331,7 @@ async function importBuildLog(project: Project, notes: Note[], tasks: Task[], dr
       feeling: null,
       day: null,
       images,
-      created_at: old?.created_at ?? new Date().toISOString(),
+      created_at: createdAt,
       deleted_at: null,
     };
     const { error } = await db.from("notes").upsert(row);

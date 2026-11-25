@@ -468,8 +468,12 @@ function ProjectNotes({
   );
 }
 
-/** Notes grouped under their task, like headers in a build log: AW 1.1, AW 1.2, AW 2.1... Notes with no task last. */
+/**
+ * Notes grouped under their task, like headers in a build log. Sorted by step number (AW 1.1, 1.2, 2.1...) or in the
+ * order you did them (the first note on each task). Notes with no task last.
+ */
 function ByTask({ notes, tasks }: { notes: Note[]; tasks: Task[] }) {
+  const [order, setOrder] = usePref<"number" | "done">("byTaskOrder", "number");
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const groups = new Map<string, Note[]>();
   for (const n of notes) {
@@ -477,11 +481,27 @@ function ByTask({ notes, tasks }: { notes: Note[]; tasks: Task[] }) {
     groups.set(key, [...(groups.get(key) ?? []), n]);
   }
   const title = (key: string) => (key ? byId.get(key)!.title : "Not about one task");
-  const order = [...groups.keys()].sort((a, b) => (!a ? 1 : !b ? -1 : (taskCode(title(a)) ?? title(a)).localeCompare(taskCode(title(b)) ?? title(b), undefined, { numeric: true })));
+  const first = (key: string) => groups.get(key)!.reduce((m, n) => (n.created_at < m ? n.created_at : m), "9999");
+  const byNumber = (a: string, b: string) => (taskCode(title(a)) ?? title(a)).localeCompare(taskCode(title(b)) ?? title(b), undefined, { numeric: true });
+  const keys = [...groups.keys()].sort((a, b) => (!a ? 1 : !b ? -1 : order === "number" ? byNumber(a, b) : first(a) < first(b) ? -1 : 1));
   if (!notes.length) return <div className="py-8 text-center text-[13.5px] text-muted">No notes on this project yet.</div>;
   return (
     <div className="pb-2">
-      {order.map((key) => (
+      <div className="mt-2 flex gap-1 text-[12px]">
+        {([
+          ["number", "1, 2, 3"],
+          ["done", "Order I did them"],
+        ] as const).map(([value, label]) => (
+          <button
+            key={value}
+            onClick={() => setOrder(value)}
+            className={`rounded-full border px-2.5 py-[3px] font-medium ${order === value ? "border-ink bg-ink text-canvas" : "border-line-strong text-ink-2 hover:bg-hover"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {keys.map((key) => (
         <section key={key || "none"} className="mt-4 first:mt-2">
           <h3 className="border-b border-line pb-1 text-[14px] font-semibold leading-snug">{title(key)}</h3>
           {[...groups.get(key)!].reverse().map((n) => (
