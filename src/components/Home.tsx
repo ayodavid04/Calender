@@ -52,7 +52,6 @@ export function HomeView() {
   const clients = new Map((state.clients ?? []).map((c) => [c.id, c]));
 
   const [showEarlier, setShowEarlier] = useState(false);
-  const [showLater, setShowLater] = useState(false);
   const title = new Date(now).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 
   // One plain sentence: what's on, the next free time, the nearest countdown.
@@ -80,8 +79,7 @@ export function HomeView() {
   // Only the next few hours, so Home fits without scrolling. The rest of the day is one tap away.
   const horizon = now + WINDOW_HOURS * 60 * MIN;
   const soon = timeline.filter((item) => (item.type === "block" ? item.b.start : item.start) < horizon);
-  const later = timeline.length - soon.length;
-  const shown = showLater ? timeline : soon;
+  const shown = soon;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -106,15 +104,15 @@ export function HomeView() {
         </p>
       </header>
 
-      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] md:px-8 md:pb-10">
-        <div className="mx-auto grid max-w-[1180px] grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] md:px-8 md:pb-10 lg:flex lg:flex-col lg:overflow-hidden lg:pb-6">
+        <div className="mx-auto grid w-full max-w-[1180px] grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_380px]">
           {/* Phone: one column in the order Now, gap, rest of today, coming up, priorities, next steps. */}
-          <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
+          <div className="contents lg:flex lg:min-h-0 lg:min-w-0 lg:flex-col lg:gap-4">
             <div className="order-1 min-w-0">
               <NowCard current={current} next={rest[0]} now={now} listName={listName} />
             </div>
 
-            <section className={`${card} order-3`}>
+            <section className={`${card} thin-scroll order-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto`}>
               <h2 className={cardTitle}>Next {WINDOW_HOURS} hours</h2>
               {earlier.length > 0 && (
                 <button onClick={() => setShowEarlier(!showEarlier)} className="mb-2 flex items-center gap-1 text-[12.5px] text-muted hover:text-ink">
@@ -129,7 +127,7 @@ export function HomeView() {
                       {b.task.title}
                     </TimelineRow>
                   ))}
-                {shown.length === 0 && !showEarlier && <li className="py-1 text-[13px] text-muted">{later ? `Nothing in the next ${WINDOW_HOURS} hours.` : "Nothing else today."}</li>}
+                {shown.length === 0 && !showEarlier && <li className="py-1 text-[13px] text-muted">Nothing in the next {WINDOW_HOURS} hours.</li>}
                 {shown.map((item) =>
                   item.type === "gap" ? (
                     <li key={`gap-${item.start}`} className="relative py-[5px]">
@@ -153,12 +151,6 @@ export function HomeView() {
                   ),
                 )}
               </ol>
-              {later > 0 && (
-                <button onClick={() => setShowLater(!showLater)} className="mt-1.5 flex items-center gap-1 text-[12.5px] text-muted hover:text-ink">
-                  <Icon name={showLater ? "down" : "right"} size={12} />
-                  {showLater ? "Just the next few hours" : `Rest of today: ${later} more`}
-                </button>
-              )}
               {untimed.length > 0 && (
                 <div className="mt-3 border-t border-line pt-2.5">
                   <p className="mb-1 text-[12px] text-muted">Also today, no time set</p>
@@ -177,7 +169,7 @@ export function HomeView() {
             </div>
           </div>
 
-          <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
+          <div className="thin-scroll contents lg:flex lg:min-h-0 lg:min-w-0 lg:flex-col lg:gap-4 lg:overflow-y-auto">
             <div className="order-2 min-w-0 empty:hidden">
               <GapCard gap={gaps[0]} candidates={gapCandidates(state, today, now, projects.map((x) => x.next!), overdue.matters)} today={today} now={now} />
             </div>
