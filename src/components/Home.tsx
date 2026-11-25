@@ -11,7 +11,6 @@ import type { Task } from "@/lib/types";
 import { startFocus } from "./Focus";
 import { Icon } from "./Icon";
 import { outlineButton, primaryButton } from "./Sheet";
-import { Chip, shortName } from "./Matrix";
 import { INBOX_COLOR, useNow, usePref, useUI } from "./ui";
 
 const MIN = 60000;
@@ -92,14 +91,15 @@ export function HomeView() {
   });
   // On a laptop the card fills the space between Now and Priorities: as many as fit, none cut in half.
   const wide = useWide();
-  const shown = wide ? ahead.slice(0, 40) : ahead.slice(0, lastIdx + 1);
-  const listBox = useRef<HTMLDivElement>(null);
-  const before = showEarlier ? earlier.length : 0;
-  const fits = useFitCount(listBox, wide, shown.length + before);
+  const [showAll, setShowAll] = usePref<boolean>("homeRestOfDay", true);
+  const shown = wide && showAll ? ahead.slice(0, 40) : ahead.slice(0, lastIdx + 1);
+  const hiddenCount = ahead.slice(0, 40).length - (lastIdx + 1);
+  const comingBox = useRef<HTMLUListElement>(null);
+  const comingFits = useFitCount(comingBox, wide, coming.length, "li");
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="mx-auto w-full max-w-[1180px] px-4 pb-3 pt-[max(0.9rem,env(safe-area-inset-top))] md:px-8 md:pb-5 md:pt-6">
+      <header className="mx-auto w-full max-w-[1480px] px-4 pb-3 pt-[max(0.9rem,env(safe-area-inset-top))] md:px-8 md:pb-5 md:pt-6">
         <div className="flex items-baseline gap-3">
           <h1 className="font-display min-w-0 truncate text-[22px] font-semibold leading-none md:text-[26px]">{title}</h1>
           <LiveClock className="font-display text-[22px] font-semibold leading-none tabular-nums text-muted md:text-[26px]" />
@@ -121,7 +121,7 @@ export function HomeView() {
       </header>
 
       <div className="thin-scroll flex-1 overflow-y-auto px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] md:px-8 md:pb-10 lg:flex lg:flex-col lg:overflow-hidden lg:pb-6">
-        <div className="mx-auto grid w-full max-w-[1180px] grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="mx-auto grid w-full max-w-[1480px] grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(400px,0.8fr)]">
           {/* Phone: one column in the order Now, gap, rest of today, coming up, priorities, next steps. */}
           <div className="contents lg:flex lg:min-h-0 lg:min-w-0 lg:flex-col lg:gap-4">
             <div className="order-1 min-w-0">
@@ -129,14 +129,22 @@ export function HomeView() {
             </div>
 
             <section className={`${card} order-3 lg:flex lg:min-h-[180px] lg:flex-1 lg:flex-col lg:overflow-hidden`}>
-              <h2 className={cardTitle}>Coming up next</h2>
+              <h2 className={cardTitle}>
+                Coming up next
+                {wide && hiddenCount > 0 && (
+                  <button onClick={() => setShowAll(!showAll)} className="flex items-center gap-1 text-[12px] font-medium text-muted hover:text-ink">
+                    <Icon name={showAll ? "down" : "right"} size={11} />
+                    {showAll ? "Hide the rest of today" : `Rest of today (${hiddenCount})`}
+                  </button>
+                )}
+              </h2>
               {earlier.length > 0 && (
                 <button onClick={() => setShowEarlier(!showEarlier)} className="mb-2 flex items-center gap-1 text-[12.5px] text-muted hover:text-ink">
                   <Icon name={showEarlier ? "down" : "right"} size={12} />
                   Earlier: {earlier.length} block{earlier.length === 1 ? "" : "s"}
                 </button>
               )}
-              <div ref={listBox} className="lg:min-h-0 lg:flex-1 lg:overflow-hidden">
+              <div className="thin-scroll -mr-2 pr-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
               <ol className="relative pl-[76px] before:absolute before:bottom-2 before:left-[61px] before:top-2 before:w-[2px] before:bg-line">
                 {showEarlier &&
                   earlier.map((b) => (
@@ -145,9 +153,9 @@ export function HomeView() {
                     </TimelineRow>
                   ))}
                 {shown.length === 0 && !showEarlier && <li className="py-1 text-[13px] text-muted">Nothing planned yet.</li>}
-                {shown.map((item, i) =>
+                {shown.map((item) =>
                   item.type === "gap" ? (
-                    <li key={`gap-${item.start}`} className={`relative py-[5px] ${i + before >= fits ? "invisible" : ""}`}>
+                    <li key={`gap-${item.start}`} className="relative py-[5px]">
                       <span className="absolute left-[-76px] top-[11px] w-[44px] text-right text-[12.5px] tabular-nums text-muted">{clock(item.start)}</span>
                       <span className="absolute left-[-20px] top-[12px] h-[10px] w-[10px] rounded-full border-2 border-accent bg-surface" />
                       <span className="block rounded-[var(--radius-md)] border border-dashed border-accent bg-accent-soft px-2.5 py-1.5 text-[12.5px] font-medium text-accent">
@@ -157,7 +165,6 @@ export function HomeView() {
                   ) : (
                     <TimelineRow
                       key={item.b.task.id}
-                      hidden={i + before >= fits}
                       time={item.b.start}
                       small={!isBig(item.b.task)}
                       color={colorOf(item.b.task)}
@@ -188,24 +195,24 @@ export function HomeView() {
             </div>
           </div>
 
-          <div className="thin-scroll contents lg:flex lg:min-h-0 lg:min-w-0 lg:flex-col lg:gap-4 lg:overflow-y-auto">
-            <div className="order-2 min-w-0 empty:hidden">
+          <div className="contents lg:flex lg:min-h-0 lg:min-w-0 lg:flex-col lg:gap-4 lg:overflow-hidden">
+            <div className="order-2 min-w-0 shrink-0 empty:hidden">
               <GapCard gap={gaps[0]} candidates={gapCandidates(state, today, now, projects.map((x) => x.next!), overdue.matters)} today={today} now={now} />
             </div>
 
             {coming.length > 0 && (
-              <section className={`${card} order-4`}>
+              <section className={`${card} order-4 lg:flex lg:min-h-[110px] lg:flex-1 lg:flex-col lg:overflow-hidden`}>
                 <h2 className={cardTitle}>Coming up</h2>
-                <ul>
-                  {coming.slice(0, 6).map((c) => (
-                    <ComingRow key={c.key} c={c} today={today} onClick={() => (c.taskId ? ui.openEdit(c.taskId) : c.projectId && ui.go(`project:${c.projectId}`))} />
+                <ul ref={comingBox} className="lg:min-h-0 lg:flex-1 lg:overflow-hidden">
+                  {coming.slice(0, 8).map((c, i) => (
+                    <ComingRow key={c.key} c={c} today={today} hidden={i >= comingFits} onClick={() => (c.taskId ? ui.openEdit(c.taskId) : c.projectId && ui.go(`project:${c.projectId}`))} />
                   ))}
                 </ul>
               </section>
             )}
 
             {projects.length > 0 && (
-              <section className={`${card} order-6`}>
+              <section className={`${card} order-6 shrink-0`}>
                 <h2 className={cardTitle}>Next step on each project</h2>
                 <ul>
                   {projects.map(({ p, next }) => (
@@ -224,7 +231,7 @@ export function HomeView() {
               </section>
             )}
 
-            <div className="order-7 min-w-0 empty:hidden">
+            <div className="order-7 min-w-0 shrink-0 empty:hidden">
               <HardCard today={today} />
             </div>
           </div>
@@ -237,18 +244,18 @@ export function HomeView() {
 
 const HOME_BOXES: Box[] = ["do", "plan"];
 
-const BOX_LABEL: Record<Box, { title: string; tone: string }> = {
-  do: { title: "Do now", tone: "var(--danger)" },
-  plan: { title: "Coming up", tone: "var(--accent)" },
-  quick: { title: "Quick, or hand off", tone: "var(--warn)" },
-  later: { title: "Later, or drop it", tone: "var(--ink-2)" },
+const BOX_LABEL: Record<Box, { title: string; tone: string; axis: string }> = {
+  do: { title: "Do now", tone: "var(--danger)", axis: "Urgent and important" },
+  plan: { title: "Coming up", tone: "var(--accent)", axis: "Important, not urgent yet" },
+  quick: { title: "Quick, or hand off", tone: "var(--warn)", axis: "Urgent, not important" },
+  later: { title: "Later, or drop it", tone: "var(--ink-2)", axis: "Neither" },
 };
 
 /** Do now and Coming up (the plan box), the top 3 of each, as Eisenhower cards. Chips narrow it to a list or project; the rest is on Priorities. */
 function PrioritiesCard({ today }: { today: string }) {
   const state = useAppState();
   const ui = useUI();
-  const [saved, setFilter] = usePref<string | null>("matrixFilter", null);
+  const [saved] = usePref<string | null>("matrixFilter", null);
   const lists = [...state.lists].sort((a, b) => a.order - b.order);
   const projects = sortProjects(state.projects ?? []).filter((p) => p.status !== "done");
   const filter = saved && (lists.some((l) => `list:${l.id}` === saved) || projects.some((p) => `project:${p.id}` === saved)) ? saved : null;
@@ -256,37 +263,24 @@ function PrioritiesCard({ today }: { today: string }) {
   return (
     <section className={card}>
       <h2 className="mb-2.5 flex items-center justify-between gap-2">
-        <span className="text-[15px] font-semibold">Priorities</span>
+        <span className="text-[15px] font-semibold">
+          Priorities
+          {filter && <span className="ml-2 text-[12px] font-normal text-muted">filtered on the Priorities page</span>}
+        </span>
         <button onClick={() => ui.go("matrix")} className="text-[13px] font-medium text-accent hover:underline">
           Open Priorities
         </button>
       </h2>
-      <div className="mb-3 flex flex-wrap gap-1.5 [&>*]:shrink-0">
-        <Chip on={!filter} onClick={() => setFilter(null)}>
-          Everything
-        </Chip>
-        {lists.map((l) => (
-          <Chip key={l.id} on={filter === `list:${l.id}`} onClick={() => setFilter(`list:${l.id}`)}>
-            <span className="h-[7px] w-[7px] rounded-full" style={{ background: l.color }} />
-            {l.name}
-          </Chip>
-        ))}
-        {projects.map((p) => (
-          <Chip key={p.id} on={filter === `project:${p.id}`} onClick={() => setFilter(`project:${p.id}`)}>
-            <span className="h-[7px] w-[7px] rounded-[2px]" style={{ background: projectColor(p, state.projects ?? []) }} />
-            {(p.clientId && (state.clients ?? []).find((c) => c.id === p.clientId)?.business) || shortName(p.name)}
-          </Chip>
-        ))}
-      </div>
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         {HOME_BOXES.map((id) => {
           const tasks = boxes[id];
           return (
-            <div key={id} className="min-w-0 rounded-[var(--radius-md)] bg-sunken px-3 py-2.5">
-              <h3 className="mb-1 flex justify-between text-[12.5px] font-semibold" style={{ color: BOX_LABEL[id].tone }}>
+            <div key={id} className="min-w-0 rounded-[var(--radius-md)] border-l-[3px] bg-sunken py-2.5 pl-3 pr-3" style={{ borderColor: BOX_LABEL[id].tone }}>
+              <h3 className="flex justify-between text-[13px] font-semibold" style={{ color: BOX_LABEL[id].tone }}>
                 {BOX_LABEL[id].title}
                 <span className="font-medium tabular-nums text-muted">{tasks.length || ""}</span>
               </h3>
+              <p className="mb-1.5 text-[11.5px] text-muted">{BOX_LABEL[id].axis}</p>
               {tasks.length === 0 && <p className="py-1 text-[13px] text-muted">Nothing here</p>}
               {tasks.slice(0, 3).map((t) => (
                 <button
@@ -364,14 +358,14 @@ function useWide(): boolean {
  * How many rows of the list fit inside `box` without being cut off. Every row stays laid out (the ones that
  * don't fit are only made invisible), so measuring never changes the layout it measures.
  */
-function useFitCount(box: React.RefObject<HTMLDivElement | null>, on: boolean, count: number): number {
+function useFitCount(box: React.RefObject<HTMLElement | null>, on: boolean, count: number, rowSel = "ol > li"): number {
   const [fits, setFits] = useState(Infinity);
   useLayoutEffect(() => {
     const el = box.current;
     if (!on || !el) return;
     const measure = () => {
       const limit = el.getBoundingClientRect().bottom;
-      const rows = [...el.querySelectorAll("ol > li")] as HTMLElement[];
+      const rows = [...el.querySelectorAll(`:scope > ${rowSel}`)] as HTMLElement[];
       let n = 0;
       for (const r of rows) {
         if (r.getBoundingClientRect().bottom > limit + 0.5) break;
@@ -383,7 +377,7 @@ function useFitCount(box: React.RefObject<HTMLDivElement | null>, on: boolean, c
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [box, on, count]);
+  }, [box, on, count, rowSel]);
   return on ? fits : Infinity;
 }
 
@@ -521,11 +515,11 @@ function GapCard({ gap, candidates, today, now }: { gap?: { start: number; end: 
 
 const KIND_LABEL: Record<Coming["kind"], string> = { event: "", deadline: "deadline", countdown: "", project: "project due" };
 
-function ComingRow({ c, today, onClick }: { c: Coming; today: string; onClick: () => void }) {
+function ComingRow({ c, today, hidden, onClick }: { c: Coming; today: string; hidden?: boolean; onClick: () => void }) {
   const days = Math.round((new Date(`${c.day}T12:00:00`).getTime() - new Date(`${today}T12:00:00`).getTime()) / 86400000);
   return (
-    <li>
-      <button onClick={onClick} className="flex w-full items-baseline gap-3 py-[7px] text-left">
+    <li className={hidden ? "invisible" : ""}>
+      <button onClick={onClick} className="flex w-full items-baseline gap-3 py-[6px] text-left">
         <span className="w-[108px] shrink-0 whitespace-nowrap text-[12.5px] tabular-nums text-muted">
           {fmtDay(c.day)}
           {c.time ? ` ${fmtTime(c.time)}` : ""}
