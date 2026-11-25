@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home: themes (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Geist:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap">
+<style>
+/* The live Home, same cards in the same places. Only colours, fonts and corners change per theme. Static. */
+:root, [data-theme="midnight"]{--font:Inter;--head:Inter;--canvas:#0f1216;--rail:#0b0d10;--surface:#171b21;--sunken:#1d232b;--line:#252c35;--line2:#323b46;--ink:#e8edf3;--ink2:#c3cbd5;--muted:#8b95a1;--accent:#6ea8ff;--accent-ink:#0b0d10;--soft:rgba(110,168,255,.14);--danger:#f06b6b;--r:14px;--rs:9px}
+[data-theme="graphite"]{--font:Geist;--head:Geist;--canvas:#0c0c0d;--rail:#080809;--surface:#141415;--sunken:#1c1c1e;--line:#262628;--line2:#333336;--ink:#f2f2f0;--ink2:#cfcfcb;--muted:#8d8d88;--accent:#c6f135;--accent-ink:#0c0c0d;--soft:rgba(198,241,53,.12);--danger:#ff6a5a;--r:8px;--rs:6px}
+[data-theme="ember"]{--font:Manrope;--head:Manrope;--canvas:#141110;--rail:#0e0c0b;--surface:#1c1816;--sunken:#26201d;--line:#2f2824;--line2:#3d3430;--ink:#f1ebe6;--ink2:#d3c9c1;--muted:#9a8e85;--accent:#ff9a4d;--accent-ink:#1a120c;--soft:rgba(255,154,77,.14);--danger:#ff6b6b;--r:16px;--rs:10px}
+[data-theme="ocean"]{--font:"IBM Plex Sans";--head:"Space Grotesk";--canvas:#0b1418;--rail:#081013;--surface:#101d22;--sunken:#16272d;--line:#1f3239;--line2:#2a414a;--ink:#e3f1f3;--ink2:#bcd3d7;--muted:#7f9ba1;--accent:#3dd6c5;--accent-ink:#06211e;--soft:rgba(61,214,197,.13);--danger:#ff7a7a;--r:12px;--rs:8px}
+[data-theme="daylight"]{--font:Inter;--head:Inter;--canvas:#f9fbfd;--rail:#f4f7fb;--surface:#ffffff;--sunken:#f1f4f8;--line:#e3e7ec;--line2:#d0d6de;--ink:#0e1a2b;--ink2:#36414f;--muted:#667180;--accent:#136ad0;--accent-ink:#fff;--soft:rgba(23,121,225,.1);--danger:#c4242a;--r:14px;--rs:9px}
+*{box-sizing:border-box;margin:0}
+body{font:14px/20px var(--font),system-ui,sans-serif;color:var(--ink);background:var(--canvas);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.pick{position:sticky;top:0;z-index:5;display:flex;gap:8px;align-items:center;padding:10px 16px;background:#000;color:#fff;font:13px Inter,sans-serif;flex-wrap:wrap}
+.pick b{font-weight:600;margin-right:6px}
+.pick button{border:1px solid #444;border-radius:99px;padding:4px 12px;color:#ddd}
+.pick button.on{background:#fff;color:#000;border-color:#fff}
+.pick small{color:#999;margin-left:auto}
+.app{display:grid;grid-template-columns:232px minmax(0,1fr);height:calc(100vh - 46px)}
+.side{background:var(--rail);border-right:1px solid var(--line);padding:10px;display:flex;flex-direction:column;gap:1px;overflow:hidden}
+.brand{display:flex;align-items:center;gap:9px;font-weight:600;padding:4px 8px 12px;font-family:var(--head),system-ui,sans-serif}
+.brand i{width:24px;height:24px;border-radius:var(--rs);background:var(--ink);color:var(--rail);display:grid;place-items:center;font-size:12px;font-style:normal}
+.nav{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;border-radius:var(--rs);color:var(--ink2);font-size:13.5px}
+.nav.on{background:var(--soft);color:var(--ink);font-weight:500}
+.nav .n{margin-left:auto;font-size:12px;color:var(--muted)}
+.h{font-size:12px;color:var(--muted);padding:14px 10px 4px}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;display:inline-block}
+.sq{width:8px;height:8px;border-radius:2px;flex:none;display:inline-block}
+main{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+header{max-width:1180px;width:100%;margin:0 auto;padding:22px 32px 16px}
+h1{font-family:var(--head),system-ui,sans-serif;font-size:26px;font-weight:600;display:flex;gap:12px;align-items:baseline}
+h1 span{color:var(--muted);font-variant-numeric:tabular-nums}
+.lede{margin-top:8px;font-size:13.5px;color:var(--ink2)}
+.lede a{color:var(--accent);font-weight:500;text-decoration:none}
+.grid{flex:1;min-height:0;max-width:1180px;width:100%;margin:0 auto;padding:0 32px 22px;display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px}
+.col{display:flex;flex-direction:column;gap:16px;min-height:0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px 20px}
+.ct{font-size:13px;font-weight:500;color:var(--muted);margin-bottom:10px;display:flex;justify-content:space-between}
+.big{font-family:var(--head),system-ui,sans-serif;font-size:19px;font-weight:600}
+.sub{font-size:13px;color:var(--muted);margin-top:3px}
+.tl{flex:1;min-height:0;overflow:hidden}
+ol{list-style:none;padding-left:76px;position:relative;padding-top:0}
+ol::before{content:"";position:absolute;left:61px;top:8px;bottom:8px;width:2px;background:var(--line)}
+li{position:relative;padding:6px 0}
+li time{position:absolute;left:-76px;width:44px;text-align:right;font-size:12px;color:var(--muted);top:8px;font-variant-numeric:tabular-nums}
+li .m{position:absolute;left:-19px;top:12px;width:8px;height:8px;border-radius:50%;border:2px solid;background:var(--surface)}
+li.bigrow .m{background:currentColor;width:10px;height:10px;left:-20px}
+li .t{font-size:13px;color:var(--ink2)}
+li.bigrow .t{font-size:14px;font-weight:600;color:var(--ink)}
+li .s{font-size:12px;color:var(--muted)}
+li.gap span{display:block;border:1px dashed var(--accent);background:var(--soft);color:var(--accent);border-radius:var(--rs);padding:6px 10px;font-size:12.5px;font-weight:500}
+li.gap .m{border-color:var(--accent)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:99px;padding:3px 10px;font-size:12px;color:var(--ink2)}
+.chip.on{background:var(--ink);color:var(--canvas);border-color:var(--ink)}
+.boxes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.box{background:var(--sunken);border-radius:var(--rs);padding:10px 12px}
+.box h3{font-size:12.5px;font-weight:600;display:flex;justify-content:space-between;margin-bottom:4px}
+.box h3 em{font-style:normal;color:var(--muted);font-weight:500}
+.box p{font-size:13px;padding:5px 0;border-top:1px solid var(--line)}
+.box p:first-of-type{border-top:0}
+.box a{font-size:12px;color:var(--accent);font-weight:500;text-decoration:none}
+.openp{color:var(--accent);font-weight:500;font-size:13px}
+.gapcard{border-color:var(--accent);background:linear-gradient(180deg,var(--soft),var(--surface) 70%)}
+.btns{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.b{height:32px;padding:0 13px;border-radius:var(--rs);border:1px solid var(--line2);font-size:13px;font-weight:500}
+.b.p{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.cu{display:flex;gap:12px;padding:6px 0;font-size:13.5px}
+.cu time{width:100px;flex:none;color:var(--muted);font-size:12.5px}
+.cu b{font-weight:600}
+.cu em{font-style:normal;color:var(--accent);font-weight:600;font-size:12px;margin-left:auto;white-space:nowrap}
+.ns{display:flex;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:13.5px}
+.ns:first-of-type{border-top:0}
+.ns span:first-child{width:118px;flex:none;color:var(--muted);font-size:12.5px;display:flex;gap:7px;align-items:center}
+.hard .row{display:flex;justify-content:space-between;align-items:baseline}
+.hard .row b{font-family:var(--head),system-ui,sans-serif;font-size:24px;font-weight:600}
+.bar{height:7px;border-radius:9px;background:var(--sunken);overflow:hidden;margin-top:10px}
+.bar span{display:block;height:100%;border-radius:9px}
+.quote{margin-top:12px;background:var(--sunken);border-radius:var(--rs);padding:10px 12px;font-size:13.5px;color:var(--ink2)}
+.about{font-size:12px;color:var(--muted);padding:0 32px 10px;max-width:1180px;margin:0 auto;width:100%}
+</style>
+</head>
+<body data-theme="midnight">
+<div class="pick"><b>Theme</b>
+  <button data-t="midnight" class="on">1 · Midnight (now)</button>
+  <button data-t="graphite">2 · Graphite + lime</button>
+  <button data-t="ember">3 · Ember</button>
+  <button data-t="ocean">4 · Deep sea</button>
+  <button data-t="daylight">5 · Daylight</button>
+  <small id="fontname">Inter</small>
+</div>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><i>P</i>Planner</div>
+    <div class="nav on">Home</div><div class="nav">Calendar</div><div class="nav">Priorities<span class="n">6</span></div><div class="nav">Journal</div>
+    <div class="h">Clients</div><div class="nav">Kash Motors<span class="n">14</span></div>
+    <div class="h">Personal projects</div>
+    <div class="nav"><span class="sq" style="background:#3fb6a8"></span>Merseyside crime<span class="n">26</span></div>
+    <div class="nav"><span class="sq" style="background:#e5853b"></span>AdventureWorks<span class="n">25</span></div>
+    <div class="h">Spaces</div>
+    <div class="nav"><span class="dot" style="background:#e5673b"></span>75 Hard<span class="n">245</span></div>
+    <div class="nav"><span class="dot" style="background:#4f7cf0"></span>Travinyx<span class="n">52</span></div>
+    <div class="nav"><span class="dot" style="background:#e5853b"></span>Trading<span class="n">22</span></div>
+    <div class="nav"><span class="dot" style="background:#5fb6d9"></span>Career<span class="n">74</span></div>
+  </aside>
+  <main>
+    <header>
+      <h1>Wednesday 25 November <span>10:02am</span></h1>
+      <p class="lede">Made Tech: SC clearance answer till 10:15, then Job applications at 11:30. Free 10:15 to 11:30. INTERVIEW: Made Tech in 6 days. <a href="#">5 overdue still matter</a></p>
+    </header>
+    <div class="grid">
+      <div class="col">
+        <section class="card">
+          <div class="ct">Now</div>
+          <div class="big">Made Tech: SC clearance answer to Dillon</div>
+          <p class="sub">Till 10:15 · Career · Next: Job applications</p>
+        </section>
+        <section class="card tl" style="display:flex;flex-direction:column">
+          <div class="ct">Coming up next</div>
+          <ol>
+            <li class="gap"><time>10:15</time><i class="m"></i><span>Free until 11:30</span></li>
+            <li class="bigrow" style="color:#5fb6d9"><time>11:30</time><i class="m"></i><div class="t">Job applications</div><div class="s">1h, in 1h 28m</div></li>
+            <li style="color:#8a847b"><time>12:30</time><i class="m"></i><div class="t">Lunch</div></li>
+            <li class="bigrow" style="color:#8b5cf6"><time>1:45</time><i class="m"></i><div class="t">Nestor / Kash</div><div class="s">1h 30m, in 3h 43m</div></li>
+            <li style="color:#e5853b"><time>3:30</time><i class="m"></i><div class="t">Trading: gold notes, then 45 min</div></li>
+            <li class="bigrow" style="color:#e5673b"><time>4:30</time><i class="m"></i><div class="t">Outside: 45 min brisk walk</div><div class="s">1h, in 6h 28m</div></li>
+            <li class="bigrow" style="color:#4f7cf0"><time>5:30</time><i class="m"></i><div class="t">Travinyx: post, 6 contacts, build</div><div class="s">1h 30m, in 7h 28m</div></li>
+          </ol>
+        </section>
+        <section class="card">
+          <div class="ct" style="color:var(--ink);font-size:15px;font-weight:600;font-family:var(--head),system-ui,sans-serif">Priorities <span class="openp">Open Priorities</span></div>
+          <div class="chips"><span class="chip on">Everything</span><span class="chip"><i class="dot" style="background:#e5673b"></i>75 Hard</span><span class="chip"><i class="dot" style="background:#4f7cf0"></i>Travinyx</span><span class="chip"><i class="dot" style="background:#e5853b"></i>Trading</span><span class="chip"><i class="dot" style="background:#5fb6d9"></i>Career</span><span class="chip"><i class="sq" style="background:#8b5cf6"></i>Kash Motors</span></div>
+          <div class="boxes">
+            <div class="box"><h3 style="color:var(--danger)">Do now <em>6</em></h3><p>Gym A: push with Chris, Wigan</p><p>Social media content: Travinyx + Nestor</p><p>Find a therapist (done before 16:00)</p><a href="#">+3 more</a></div>
+            <div class="box"><h3 style="color:var(--accent)">Coming up <em>19</em></h3><p>Made Tech prep: STAR stories out loud</p><p>INTERVIEW: Made Tech Data Analyst (Google Meet)</p><p>75 Hard: Day 75, finished</p><a href="#">+16 more</a></div>
+          </div>
+        </section>
+      </div>
+      <div class="col">
+        <section class="card gapcard">
+          <div class="ct"><span>You've got a gap</span><span style="color:var(--accent)">10:15 to 11:30</span></div>
+          <div class="big" style="font-size:16px">25 minutes on Agreement and data processing agreement signed, deposit paid?</div>
+          <p class="sub">The next step on the project. Even part of it counts.</p>
+          <div class="btns"><button class="b p">Start 25 min</button><button class="b">Something else</button><button class="b">Not today</button></div>
+        </section>
+        <section class="card">
+          <div class="ct">Coming up</div>
+          <div class="cu"><time>Mon 5pm</time><span>Made Tech prep: STAR stories out loud</span></div>
+          <div class="cu"><time>Tue 2pm</time><b>INTERVIEW: Made Tech Data Analyst (Google Meet)</b><em>6 days</em></div>
+          <div class="cu"><time>Tue</time><span>Merseyside crime and deprivation due</span></div>
+        </section>
+        <section class="card">
+          <div class="ct">Next step on each project</div>
+          <div class="ns"><span><i class="sq" style="background:#8b5cf6"></i>Kash Motors</span><span>Agreement and data processing agreement signed, deposit paid?</span></div>
+          <div class="ns"><span><i class="sq" style="background:#3fb6a8"></i>Merseyside</span><span>MS 0.1 Run the setup script</span></div>
+          <div class="ns"><span><i class="sq" style="background:#e5853b"></i>AdventureWorks</span><span>AW 1.2 Draw how the data flows</span></div>
+        </section>
+        <section class="card hard">
+          <div class="ct" style="color:#e5673b">75 Hard</div>
+          <div class="row"><b>Day 10</b><span style="color:var(--muted)">of 75</span></div>
+          <div class="bar"><span style="width:13.3%;background:#e5673b"></span></div>
+          <p class="sub">65 days to go. Today: 2 of 6 done.</p>
+          <div class="quote">Discipline today builds freedom tomorrow.</div>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+<script>
+const fonts={midnight:"Inter",graphite:"Geist",ember:"Manrope",ocean:"Space Grotesk headings, IBM Plex Sans text",daylight:"Inter"};
+document.querySelectorAll(".pick button").forEach(b=>b.onclick=()=>{
+  document.body.dataset.theme=b.dataset.t;
+  document.querySelectorAll(".pick button").forEach(x=>x.classList.toggle("on",x===b));
+  document.getElementById("fontname").textContent="Font: "+fonts[b.dataset.t];
+});
+document.getElementById("fontname").textContent="Font: Inter";
+</script>
+</body>
+</html>
