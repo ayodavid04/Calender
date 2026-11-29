@@ -1,0 +1,15 @@
+name = "planner-api"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+APP_ORIGIN = "https://davids-planner.vercel.app"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "planner"
+database_id = "8ba897ba-21cb-4ac8-8f6b-71cf9f1648a5"
+
+[triggers]
+crons = ["* * * * *"]

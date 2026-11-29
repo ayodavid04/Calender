@@ -1,13 +1,13 @@
 "use client";
 
-import type { RealtimeChannel } from "@supabase/supabase-js";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Message, Thread } from "./inboxView";
-import { supabase, useSync } from "./sync";
+import { api, cloudEnabled } from "./api";
+import { useSync } from "./sync";
 
 /**
- * Instagram and Facebook DMs, read straight from Supabase (inbox_threads / inbox_messages) rather than the
- * synced planner document. The webhook writes them; this keeps the open app up to date as they arrive.
+ * Instagram and Facebook DMs, read from the planner API (inbox_threads / inbox_messages) rather than the
+ * synced planner document. The webhook writes them; the open app asks for anything newer every 30 seconds.
  */
 
 export type InboxStatus = "off" | "loading" | "ready" | "error";
@@ -17,12 +17,10 @@ interface InboxState {
   threads: Thread[];
 }
 
-const THREAD_COLUMNS = "id, channel, account_id, external_user_id, name, username, status, client_id, last_message_at, last_direction, last_text";
-const MESSAGE_COLUMNS = "id, thread_id, mid, direction, text, attachments, sent_at";
-
-let inbox: InboxState = { status: supabase ? "loading" : "off", threads: [] };
+let inbox: InboxState = { status: cloudEnabled ? "loading" : "off", threads: [] };
 const listeners = new Set<() => void>();
-const messageListeners = new Set<(m: Message) => void>();
+/** Told which conversations changed, so an open one fetches its new messages. */
+const threadChanged = new Set<(ids: string[]) => void>();
 
 function set(patch: Partial<InboxState>) {
   inbox = { ...inbox, ...patch };
@@ -30,15 +28,25 @@ function set(patch: Partial<InboxState>) {
 }
 
 const putThread = (t: Thread) => set({ threads: [t, ...inbox.threads.filter((x) => x.id !== t.id)] });
+const byLast = (a: Thread, b: Thread) => (a.last_message_at < b.last_message_at ? 1 : -1);
 
 let userId: string | null = null;
-let channel: RealtimeChannel | null = null;
+let tickTimer: ReturnType<typeof setInterval> | null = null;
+/** The newest updated_at seen: later checks only fetch conversations changed after it. */
+let seen: string | null = null;
 
 async function load() {
-  if (!supabase || !userId) return;
-  const { data, error } = await supabase.from("inbox_threads").select(THREAD_COLUMNS).order("last_message_at", { ascending: false }).limit(300);
-  if (error) set({ status: inbox.threads.length ? "ready" : "error" });
-  else set({ status: "ready", threads: data as Thread[] });
+  if (!cloudEnabled || !userId) return;
+  try {
+    const rows = await api<(Thread & { updated_at: string })[]>(`/inbox/threads${seen ? `?since=${encodeURIComponent(seen)}` : ""}`);
+    for (const r of rows) if (!seen || r.updated_at > seen) seen = r.updated_at;
+    const byId = new Map(inbox.threads.map((t) => [t.id, t]));
+    for (const r of rows) byId.set(r.id, r);
+    set({ status: "ready", threads: [...byId.values()].sort(byLast) });
+    if (rows.length) threadChanged.forEach((l) => l(rows.map((r) => r.id)));
+  } catch {
+    set({ status: inbox.threads.length ? "ready" : "error" });
+  }
 }
 
 // A phone app in the background misses live updates, so read again whenever it comes back.
@@ -47,20 +55,12 @@ const onWake = () => {
 };
 
 function start(id: string) {
-  if (userId === id || !supabase) return;
+  if (userId === id || !cloudEnabled) return;
   stop();
   userId = id;
+  seen = null;
   set({ status: "loading", threads: [] });
-  channel = supabase
-    .channel(`inbox:${id}`)
-    .on("postgres_changes", { event: "*", schema: "public", table: "inbox_threads", filter: `user_id=eq.${id}` }, (payload) => {
-      if (payload.eventType === "DELETE") set({ threads: inbox.threads.filter((t) => t.id !== (payload.old as { id?: string }).id) });
-      else putThread(payload.new as Thread);
-    })
-    .on("postgres_changes", { event: "INSERT", schema: "public", table: "inbox_messages", filter: `user_id=eq.${id}` }, (payload) => {
-      messageListeners.forEach((l) => l(payload.new as Message));
-    })
-    .subscribe();
+  tickTimer = setInterval(() => document.visibilityState === "visible" && void load(), 30000);
   document.addEventListener("visibilitychange", onWake);
   window.addEventListener("focus", onWake);
   void load();
@@ -68,8 +68,8 @@ function start(id: string) {
 
 function stop() {
   userId = null;
-  if (channel) supabase?.removeChannel(channel);
-  channel = null;
+  if (tickTimer) clearInterval(tickTimer);
+  tickTimer = null;
   document.removeEventListener("visibilitychange", onWake);
   window.removeEventListener("focus", onWake);
 }
@@ -98,8 +98,9 @@ export function useMessages(threadId: string): { status: Exclude<InboxStatus, "o
   const [state, setState] = useState<{ status: Exclude<InboxStatus, "off">; messages: Message[] }>({ status: "loading", messages: [] });
 
   useEffect(() => {
-    if (!supabase) return;
+    if (!cloudEnabled) return;
     let live = true;
+    let newest: string | null = null;
     const add = (incoming: Message[]) =>
       setState((s) => {
         const byId = new Map(s.messages.map((m) => [m.id, m]));
@@ -107,19 +108,24 @@ export function useMessages(threadId: string): { status: Exclude<InboxStatus, "o
         return { status: "ready", messages: [...byId.values()].sort(byTime) };
       });
     const fetchAll = async () => {
-      const { data, error } = await supabase!.from("inbox_messages").select(MESSAGE_COLUMNS).eq("thread_id", threadId).order("sent_at", { ascending: false }).limit(300);
-      if (!live) return;
-      if (error) setState((s) => ({ ...s, status: s.messages.length ? "ready" : "error" }));
-      else add(data as Message[]);
+      try {
+        const q = `?thread=${encodeURIComponent(threadId)}${newest ? `&since=${encodeURIComponent(newest)}` : ""}`;
+        const rows = await api<(Message & { created_at: string })[]>(`/inbox/messages${q}`);
+        if (!live) return;
+        for (const m of rows) if (!newest || m.created_at > newest) newest = m.created_at;
+        add(rows);
+      } catch {
+        if (live) setState((s) => ({ ...s, status: s.messages.length ? "ready" : "error" }));
+      }
     };
-    const onNew = (m: Message) => m.thread_id === threadId && add([m]);
+    const onNew = (ids: string[]) => ids.includes(threadId) && void fetchAll();
     const wake = () => document.visibilityState === "visible" && void fetchAll();
-    messageListeners.add(onNew);
+    threadChanged.add(onNew);
     document.addEventListener("visibilitychange", wake);
     void fetchAll();
     return () => {
       live = false;
-      messageListeners.delete(onNew);
+      threadChanged.delete(onNew);
       document.removeEventListener("visibilitychange", wake);
     };
   }, [threadId]);
@@ -129,13 +135,14 @@ export function useMessages(threadId: string): { status: Exclude<InboxStatus, "o
 
 /** Change a conversation's status or linked client. Shows straight away; puts it back if saving fails. */
 export async function updateThread(id: string, patch: Partial<Pick<Thread, "status" | "client_id">>): Promise<string | null> {
-  if (!supabase) return "Messages need the online planner.";
+  if (!cloudEnabled) return "Messages need the online planner.";
   const before = inbox.threads.find((t) => t.id === id);
   if (before) putThread({ ...before, ...patch });
-  const { error } = await supabase.from("inbox_threads").update(patch).eq("id", id);
-  if (error) {
+  try {
+    await api(`/inbox/threads/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
+  } catch (e) {
     if (before) putThread(before);
-    return error.message;
+    return (e as Error).message;
   }
   return null;
 }

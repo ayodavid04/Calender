@@ -1,5 +1,5 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { sendToUser, serviceClient } from "../send";
+import { svc } from "../cloud";
+import { sendToUser } from "../send";
 import { previewOf, type Channel, type MetaMessage } from "./webhook";
 
 // The planner's side of the DM inbox: files parsed messages into inbox_threads / inbox_messages, fills in
@@ -10,17 +10,25 @@ const CHANNEL_NAMES: Record<Channel, string> = { ig: "Instagram", fb: "Messenger
 
 let owner: string | null = null;
 
-/** Whose inbox this is: INBOX_USER_ID if set, otherwise the planner's only account (sign-ups are off). */
-async function ownerId(db: SupabaseClient): Promise<string | null> {
+/** The few things the inbox needs from the database. The default goes to the planner API; tests pass a fake. */
+export interface InboxDb {
+  /** Whose inbox this is when INBOX_USER_ID isn't set: the planner's only account. */
+  onlyUser(): Promise<string | null>;
+  receive(args: Record<string, unknown>): Promise<Received>;
+  setName(threadId: string, name: string | null, username: string | null): Promise<void>;
+}
+
+export const apiInbox: InboxDb = {
+  onlyUser: async () => (await svc<{ user_id: string | null }>("owner")).user_id,
+  receive: (args) => svc<Received>("inbox-receive", args),
+  setName: async (id, name, username) => void (await svc("thread-name", { id, name, username })),
+};
+
+async function ownerId(db: InboxDb): Promise<string | null> {
   if (process.env.INBOX_USER_ID) return process.env.INBOX_USER_ID;
   if (owner) return owner;
-  const { data, error } = await db.auth.admin.listUsers({ page: 1, perPage: 2 });
-  if (error) throw error;
-  if (data.users.length !== 1) {
-    console.error("inbox: can't tell whose messages these are; set INBOX_USER_ID");
-    return null;
-  }
-  owner = data.users[0].id;
+  owner = await db.onlyUser();
+  if (!owner) console.error("inbox: can't tell whose messages these are; set INBOX_USER_ID");
   return owner;
 }
 
@@ -55,7 +63,7 @@ interface Received {
 }
 
 /** Stores each message once and pushes "New DM from ..." for new incoming ones. Logs and carries on past failures. */
-export async function storeMessages(messages: MetaMessage[], db: SupabaseClient = serviceClient()) {
+export async function storeMessages(messages: MetaMessage[], db: InboxDb = apiInbox) {
   const userId = await ownerId(db);
   if (!userId) return { stored: 0, pushed: 0 };
 
@@ -63,21 +71,18 @@ export async function storeMessages(messages: MetaMessage[], db: SupabaseClient 
   let pushed = 0;
   for (const m of messages) {
     try {
-      const { data, error } = await db
-        .rpc("inbox_receive", {
-          p_user_id: userId,
-          p_channel: m.channel,
-          p_account_id: m.accountId,
-          p_contact_id: m.contactId,
-          p_mid: m.mid,
-          p_direction: m.direction,
-          p_text: m.text,
-          p_attachments: m.attachments,
-          p_sent_at: m.sentAt,
-          p_preview: previewOf(m),
-        })
-        .single<Received>();
-      if (error) throw error;
+      const data = await db.receive({
+        user_id: userId,
+        channel: m.channel,
+        account_id: m.accountId,
+        contact_id: m.contactId,
+        mid: m.mid,
+        direction: m.direction,
+        text: m.text,
+        attachments: m.attachments,
+        sent_at: m.sentAt,
+        preview: previewOf(m),
+      });
       if (!data.inserted) continue;
       stored++;
 
@@ -85,14 +90,13 @@ export async function storeMessages(messages: MetaMessage[], db: SupabaseClient 
       if (!name && !username) {
         ({ name, username } = await lookUpProfile(m.channel, m.contactId));
         if (name || username) {
-          const { error: nameError } = await db.from("inbox_threads").update({ name, username }).eq("id", data.thread_id);
-          if (nameError) console.error("inbox: couldn't save the name", nameError.message);
+          await db.setName(data.thread_id, name, username).catch((e: Error) => console.error("inbox: couldn't save the name", e.message));
         }
       }
 
       if (m.direction === "in") {
         const who = name || (username ? `@${username}` : `someone on ${CHANNEL_NAMES[m.channel]}`);
-        const r = await sendToUser(db, userId, {
+        const r = await sendToUser(userId, {
           title: `New DM from ${who}`,
           body: previewOf(m).slice(0, 140),
           url: `/?dm=${data.thread_id}`,

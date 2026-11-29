@@ -1,0 +1,440 @@
+// The planner's data API on Cloudflare (Worker + D1). Replaced Supabase in Nov 2026 after the
+// whole-document sync used up Supabase's free bandwidth on two projects.
+//
+// The rule this file keeps: nothing sends the whole planner unless a device has never synced.
+// A device sends only the items it changed and gets back only rows newer than the last number it saw.
+//
+// Two kinds of caller:
+//   the app:       Authorization: Bearer <session token>   (token made by /svc/session after the Vercel login check)
+//   Vercel server: x-svc-secret: <SVC_SECRET>               (reminders, widget, sign-in, DM webhook, scripts)
+
+interface Env {
+  DB: D1Database;
+  SVC_SECRET: string;
+  APP_ORIGIN: string; // https://davids-planner.vercel.app
+  CRON_SECRET: string;
+}
+
+type Row = Record<string, unknown>;
+
+const KINDS = new Set(["task", "client", "project", "deleted", "meta"]);
+const MAX_PULL = 1000;
+const MAX_CHANGES = 300;
+const NOTE_COLS =
+  "id, space_id, section_id, project_id, part_id, task_id, author, kind, title, body, tidy, feeling, day, images, created_at, updated_at, deleted_at";
+const THREAD_COLS = "id, channel, account_id, external_user_id, name, username, status, client_id, last_message_at, last_direction, last_text, updated_at";
+const MESSAGE_COLS = "id, thread_id, mid, direction, text, attachments, sent_at, created_at";
+
+const now = () => new Date().toISOString();
+
+function cors(env: Env, origin: string | null): Record<string, string> {
+  const ok = origin && (origin === env.APP_ORIGIN || /^http:\/\/localhost:\d+$/.test(origin));
+  return ok
+    ? {
+        "Access-Control-Allow-Origin": origin!,
+        "Access-Control-Allow-Headers": "authorization, content-type",
+        "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, OPTIONS",
+        "Access-Control-Max-Age": "86400",
+        Vary: "Origin",
+      }
+    : {};
+}
+
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(typeof body === "string" ? body : JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store", ...headers },
+  });
+
+async function sha256(text: string) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function userFromToken(env: Env, token: string | null): Promise<string | null> {
+  if (!token || token.length < 32) return null;
+  const row = await env.DB.prepare("select user_id from sessions where token_hash = ?").bind(await sha256(token)).first<{ user_id: string }>();
+  return row?.user_id ?? null;
+}
+
+/* ---------------- planner items ---------------- */
+
+interface Change {
+  kind: string;
+  id: string;
+  stamp: string;
+  data: unknown;
+}
+
+/** Saves the changes a device sent (newest copy wins), then hands back every row after `since`. */
+async function sync(env: Env, userId: string, since: number, changes: Change[]) {
+  const db = env.DB;
+  const sent = new Set<string>();
+  if (changes.length) {
+    const stmts: D1PreparedStatement[] = [db.prepare("insert into counters (user_id, seq) values (?, 0) on conflict do nothing").bind(userId)];
+    for (const c of changes.slice(0, MAX_CHANGES)) {
+      if (!KINDS.has(c.kind) || typeof c.id !== "string" || typeof c.stamp !== "string") continue;
+      sent.add(`${c.kind}:${c.id}:${c.stamp}`);
+      stmts.push(db.prepare("update counters set seq = seq + 1 where user_id = ?").bind(userId));
+      stmts.push(
+        db
+          .prepare(
+            `insert into items (user_id, kind, id, data, stamp, seq) values (?1, ?2, ?3, ?4, ?5, (select seq from counters where user_id = ?1))
+             on conflict (user_id, kind, id) do update set data = excluded.data, stamp = excluded.stamp, seq = excluded.seq
+             where excluded.stamp > items.stamp`,
+          )
+          .bind(userId, c.kind, c.id, JSON.stringify(c.data), c.stamp),
+      );
+      // A delete removes the item's row too, so a new device never downloads things that are gone.
+      if (c.kind === "deleted")
+        stmts.push(db.prepare("delete from items where user_id = ? and id = ? and kind in ('task','client','project') and stamp <= ?").bind(userId, c.id, c.stamp));
+    }
+    await db.batch(stmts);
+  }
+
+  const [rows, counter] = await db.batch([
+    db.prepare("select kind, id, stamp, seq, data from items where user_id = ? and seq > ? order by seq limit ?").bind(userId, since, MAX_PULL),
+    db.prepare("select seq from counters where user_id = ?").bind(userId),
+  ]);
+  const list = rows.results as { kind: string; id: string; stamp: string; seq: number; data: string }[];
+  const more = list.length === MAX_PULL;
+  const top = more ? list[list.length - 1].seq : Math.max(since, (counter.results[0] as { seq?: number } | undefined)?.seq ?? 0);
+  // Built as text so the stored JSON passes straight through (no parsing here).
+  const out = list
+    .filter((r) => !sent.has(`${r.kind}:${r.id}:${r.stamp}`))
+    .map((r) => `{"kind":${JSON.stringify(r.kind)},"id":${JSON.stringify(r.id)},"stamp":${JSON.stringify(r.stamp)},"data":${r.data}}`);
+  return `{"seq":${top},"more":${more},"rows":[${out.join(",")}]}`;
+}
+
+function todayIn(tz: string, offsetDays = 0) {
+  const d = new Date(Date.now() + offsetDays * 86400000);
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+  } catch {
+    return d.toISOString().slice(0, 10);
+  }
+}
+
+/** Settings, lists and the tasks near today: what reminders and the widget need, never the whole planner. */
+async function slim(env: Env, opts: { widgetKey?: string | null; daysBack?: number; daysAhead?: number; countdownAhead?: number | null }) {
+  const metas = opts.widgetKey
+    ? await env.DB.prepare("select user_id, data from items where kind = 'meta' and json_extract(data, '$.settings.widgetKey') = ?").bind(opts.widgetKey).all()
+    : await env.DB.prepare("select user_id, data from items where kind = 'meta'").all();
+  const out: string[] = [];
+  for (const m of metas.results as { user_id: string; data: string }[]) {
+    const tz = (await env.DB.prepare("select json_extract(?, '$.settings.timeZone') as tz").bind(m.data).first<{ tz: string | null }>())?.tz || "Europe/London";
+    const from = todayIn(tz, -(opts.daysBack ?? 1));
+    const to = todayIn(tz, opts.daysAhead ?? 1);
+    const cd = opts.countdownAhead == null ? null : todayIn(tz, opts.countdownAhead);
+    // Two indexed reads (see items_task_day): the tasks near today, then open countdowns from today on.
+    const near = await env.DB.prepare(
+      "select id, data from items where user_id = ?1 and kind = 'task' and json_extract(data, '$.day') between ?2 and ?3",
+    )
+      .bind(m.user_id, from, to)
+      .all<{ id: string; data: string }>();
+    const ahead = await env.DB.prepare(
+      `select id, data from items where user_id = ?1 and kind = 'task' and json_extract(data, '$.day') > ?2
+         and (?3 is null or json_extract(data, '$.day') <= ?3)
+         and json_extract(data, '$.countdown') = 1 and json_extract(data, '$.status') = 'todo'`,
+    )
+      .bind(m.user_id, to, cd)
+      .all<{ id: string; data: string }>();
+    const seenIds = new Set<string>();
+    const tasks = { results: [...near.results, ...ahead.results].filter((t) => !seenIds.has(t.id) && seenIds.add(t.id)) };
+    const meta = await env.DB.prepare("select json_extract(?1, '$.settings') as settings, json_extract(?1, '$.lists') as lists").bind(m.data).first<{ settings: string | null; lists: string | null }>();
+    out.push(
+      `{"user_id":${JSON.stringify(m.user_id)},"data":{"settings":${meta?.settings ?? "{}"},"lists":${meta?.lists ?? "[]"},"tasks":[${tasks.results.map((t) => t.data).join(",")}]}}`,
+    );
+  }
+  return `[${out.join(",")}]`;
+}
+
+/* ---------------- notes ---------------- */
+
+async function pullNotes(env: Env, userId: string, since: string | null) {
+  const q = since
+    ? env.DB.prepare(`select ${NOTE_COLS} from notes where user_id = ? and updated_at > ? order by updated_at limit 500`).bind(userId, since)
+    : env.DB.prepare(`select ${NOTE_COLS} from notes where user_id = ? order by updated_at limit 500`).bind(userId);
+  const { results } = await q.all<Row>();
+  return results.map((r) => ({ ...r, images: JSON.parse((r.images as string) || "[]") }));
+}
+
+async function saveNote(env: Env, userId: string, n: Row) {
+  if (typeof n.id !== "string") throw new Error("note needs an id");
+  // Server time, a little after anything already stored, so pulls by updated_at never skip one.
+  const last = await env.DB.prepare("select max(updated_at) as m from notes where user_id = ?").bind(userId).first<{ m: string | null }>();
+  let at = now();
+  if (last?.m && last.m >= at) at = new Date(Date.parse(last.m) + 1).toISOString();
+  const s = (k: string) => (n[k] == null ? null : String(n[k]));
+  await env.DB.prepare(
+    `insert into notes (id, user_id, space_id, section_id, project_id, part_id, task_id, author, kind, title, body, tidy, feeling, day, images, created_at, updated_at, deleted_at)
+     values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+     on conflict (id) do update set space_id = ?3, section_id = ?4, project_id = ?5, part_id = ?6, task_id = ?7, author = ?8, kind = ?9,
+       title = ?10, body = ?11, tidy = ?12, feeling = ?13, day = ?14, images = ?15, updated_at = ?17, deleted_at = ?18
+     where notes.user_id = ?2`,
+  )
+    .bind(n.id, userId, s("space_id"), s("section_id"), s("project_id"), s("part_id"), s("task_id"), s("author") ?? "me", s("kind") ?? "note", s("title"),
+      s("body") ?? "", s("tidy"), s("feeling"), s("day"), JSON.stringify(n.images ?? []), s("created_at") ?? at, at, s("deleted_at"))
+    .run();
+  return { updated_at: at };
+}
+
+/* ---------------- DM inbox ---------------- */
+
+async function inboxReceive(env: Env, p: Row) {
+  const db = env.DB;
+  const userId = String(p.user_id);
+  const sentAt = String(p.sent_at);
+  const preview = String(p.preview ?? "").slice(0, 200);
+  await db
+    .prepare(
+      `insert into inbox_threads (id, user_id, channel, account_id, external_user_id, last_message_at, last_direction, last_text)
+       values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (user_id, channel, external_user_id) do update set account_id = excluded.account_id`,
+    )
+    .bind(crypto.randomUUID(), userId, p.channel, p.account_id, p.contact_id, sentAt, p.direction, preview)
+    .run();
+  const thread = (await db.prepare("select id from inbox_threads where user_id = ? and channel = ? and external_user_id = ?").bind(userId, p.channel, p.contact_id).first<{ id: string }>())!;
+  const ins = await db
+    .prepare("insert into inbox_messages (id, thread_id, user_id, mid, direction, text, attachments, sent_at) values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (user_id, mid) do nothing")
+    .bind(crypto.randomUUID(), thread.id, userId, p.mid, p.direction, p.text ?? null, JSON.stringify(p.attachments ?? []), sentAt)
+    .run();
+  const inserted = (ins.meta.changes ?? 0) > 0;
+  if (inserted) {
+    // Only the newest message decides the preview and whether it's waiting on a reply.
+    await db
+      .prepare(
+        `update inbox_threads set
+           status = case when ?2 < last_message_at then status
+                         when ?3 = 'in' and status in ('replied','archived') then 'new'
+                         when ?3 = 'out' and status = 'new' then 'replied' else status end,
+           last_direction = case when ?2 >= last_message_at then ?3 else last_direction end,
+           last_text = case when ?2 >= last_message_at then ?4 else last_text end,
+           last_message_at = max(last_message_at, ?2),
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         where id = ?1`,
+      )
+      .bind(thread.id, sentAt, p.direction, preview)
+      .run();
+  }
+  const t = await db.prepare("select id, name, username, client_id from inbox_threads where id = ?").bind(thread.id).first<Row>();
+  return { thread_id: thread.id, inserted, name: t?.name ?? null, username: t?.username ?? null, client_id: t?.client_id ?? null };
+}
+
+/* ---------------- routes ---------------- */
+
+async function app(req: Request, env: Env, userId: string, path: string, url: URL): Promise<Response> {
+  const db = env.DB;
+  const body = async () => (await req.json().catch(() => ({}))) as Row;
+
+  if (path === "/me") {
+    const u = await db.prepare("select id, email from users where id = ?").bind(userId).first();
+    return json({ user: u });
+  }
+  if (path === "/sync" && req.method === "POST") {
+    const b = await body();
+    return json(await sync(env, userId, Number(b.since) || 0, Array.isArray(b.changes) ? (b.changes as Change[]) : []));
+  }
+  if (path === "/notes" && req.method === "GET") return json(await pullNotes(env, userId, url.searchParams.get("since")));
+  if (path === "/notes" && req.method === "POST") return json(await saveNote(env, userId, await body()));
+  if (path.startsWith("/files/") && req.method === "PUT") {
+    const p = decodeURIComponent(path.slice(7));
+    if (!p.startsWith(`${userId}/`)) return json({ error: "Not yours" }, 403);
+    const bytes = await req.arrayBuffer();
+    if (bytes.byteLength > 1_900_000) return json({ error: "Picture too big" }, 413);
+    await db
+      .prepare("insert into files (path, user_id, content_type, body) values (?, ?, ?, ?) on conflict (path) do update set body = excluded.body, content_type = excluded.content_type")
+      .bind(p, userId, req.headers.get("content-type") || "image/jpeg", bytes)
+      .run();
+    return json({ path: p });
+  }
+  if (path === "/push/subscribe" && req.method === "POST") {
+    const b = await body();
+    await db
+      .prepare("insert into push_subscriptions (endpoint, user_id, p256dh, auth) values (?, ?, ?, ?) on conflict (endpoint) do update set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth")
+      .bind(b.endpoint, userId, b.p256dh, b.auth)
+      .run();
+    return json({ ok: true });
+  }
+  if (path === "/inbox/threads" && req.method === "GET") {
+    const since = url.searchParams.get("since");
+    const q = since
+      ? db.prepare(`select ${THREAD_COLS} from inbox_threads where user_id = ? and updated_at > ? order by updated_at limit 300`).bind(userId, since)
+      : db.prepare(`select ${THREAD_COLS} from inbox_threads where user_id = ? order by last_message_at desc limit 300`).bind(userId);
+    return json((await q.all()).results);
+  }
+  if (path === "/inbox/messages" && req.method === "GET") {
+    const thread = url.searchParams.get("thread") ?? "";
+    const since = url.searchParams.get("since");
+    const q = since
+      ? db.prepare(`select ${MESSAGE_COLS} from inbox_messages where user_id = ? and thread_id = ? and created_at > ? order by sent_at limit 300`).bind(userId, thread, since)
+      : db.prepare(`select ${MESSAGE_COLS} from inbox_messages where user_id = ? and thread_id = ? order by sent_at desc limit 300`).bind(userId, thread);
+    const rows = (await q.all<Row>()).results.map((m) => ({ ...m, attachments: JSON.parse((m.attachments as string) || "[]") }));
+    return json(rows);
+  }
+  if (path.startsWith("/inbox/threads/") && req.method === "PATCH") {
+    const id = decodeURIComponent(path.slice(15));
+    const b = await body();
+    const sets: string[] = [];
+    const vals: unknown[] = [];
+    if (typeof b.status === "string") (sets.push("status = ?"), vals.push(b.status));
+    if ("client_id" in b) (sets.push("client_id = ?"), vals.push(b.client_id ?? null));
+    if (!sets.length) return json({ ok: true });
+    await db.prepare(`update inbox_threads set ${sets.join(", ")}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ? and user_id = ?`).bind(...vals, id, userId).run();
+    return json({ ok: true });
+  }
+  return json({ error: "Not found" }, 404);
+}
+
+async function service(req: Request, env: Env, path: string): Promise<Response> {
+  const db = env.DB;
+  const b = (await req.json().catch(() => ({}))) as Row;
+  switch (path) {
+    case "/svc/user-by-email":
+      return json(await db.prepare("select id, email, pw_hash from users where email = ?").bind(String(b.email ?? "").toLowerCase()).first());
+    case "/svc/user-count":
+      return json(await db.prepare("select count(*) as n from users").first());
+    case "/svc/create-user": {
+      const id = crypto.randomUUID();
+      await db.prepare("insert into users (id, email, pw_hash) values (?, ?, ?)").bind(id, String(b.email).toLowerCase(), b.pw_hash).run();
+      return json({ id });
+    }
+    case "/svc/set-password":
+      await db.prepare("update users set pw_hash = ? where email = ?").bind(b.pw_hash, String(b.email).toLowerCase()).run();
+      return json({ ok: true });
+    case "/svc/session": {
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      const token = [...bytes].map((x) => x.toString(16).padStart(2, "0")).join("");
+      await db.prepare("insert into sessions (token_hash, user_id) values (?, ?)").bind(await sha256(token), b.user_id).run();
+      return json({ token });
+    }
+    case "/svc/end-session":
+      await db.prepare("delete from sessions where token_hash = ?").bind(await sha256(String(b.token ?? ""))).run();
+      return json({ ok: true });
+    case "/svc/verify":
+      return json({ user_id: await userFromToken(env, String(b.token ?? "")) });
+    case "/svc/owner": {
+      const { results } = await db.prepare("select id from users limit 2").all<{ id: string }>();
+      return json({ user_id: results.length === 1 ? results[0].id : null });
+    }
+    case "/svc/slim":
+      return json(await slim(env, { widgetKey: (b.widget_key as string) ?? null, daysBack: b.days_back as number, daysAhead: b.days_ahead as number, countdownAhead: (b.countdown_ahead as number) ?? null }));
+    case "/svc/sync":
+      return json(await sync(env, String(b.user_id), Number(b.since) || 0, Array.isArray(b.changes) ? (b.changes as Change[]) : []));
+    case "/svc/notes":
+      return json(await pullNotes(env, String(b.user_id), (b.since as string) ?? null));
+    case "/svc/save-note":
+      return json(await saveNote(env, String(b.user_id), b.note as Row));
+    case "/svc/push-subs":
+      return json((await db.prepare("select endpoint, p256dh, auth from push_subscriptions where user_id = ?").bind(b.user_id).all()).results);
+    case "/svc/push-sub-delete":
+      await db.prepare("delete from push_subscriptions where endpoint = ?").bind(b.endpoint).run();
+      return json({ ok: true });
+    case "/svc/claim": {
+      // Claim each reminder before sending: one already claimed (by an overlapping run) is skipped.
+      const keys = (b.keys as string[]) ?? [];
+      const res = await db.batch(keys.map((k) => db.prepare("insert into sent_notifications (key, user_id) values (?, ?) on conflict do nothing").bind(k, b.user_id)));
+      await db.prepare("delete from sent_notifications where sent_at < ?").bind(new Date(Date.now() - 7 * 86400000).toISOString()).run();
+      return json(keys.filter((_, i) => (res[i].meta.changes ?? 0) > 0));
+    }
+    case "/svc/inbox-receive":
+      return json(await inboxReceive(env, b));
+    case "/svc/thread-name":
+      await db.prepare("update inbox_threads set name = ?, username = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ?").bind(b.name ?? null, b.username ?? null, b.id).run();
+      return json({ ok: true });
+    // For scripts on the laptop (scripts/notes.mts): lists, projects and optionally tasks.
+    case "/svc/parts": {
+      const owner = (await db.prepare("select id from users limit 2").all<{ id: string }>()).results;
+      const userId = (b.user_id as string) ?? (owner.length === 1 ? owner[0].id : null);
+      if (!userId) return json({ error: "More than one account: pass user_id" }, 400);
+      const meta = await db.prepare("select json_extract(data, '$.lists') as lists from items where user_id = ? and kind = 'meta'").bind(userId).first<{ lists: string | null }>();
+      const projects = await db.prepare("select data from items where user_id = ? and kind = 'project'").bind(userId).all<{ data: string }>();
+      const tasks = b.with_tasks ? (await db.prepare("select data from items where user_id = ? and kind = 'task'").bind(userId).all<{ data: string }>()).results : [];
+      return json(
+        `{"user_id":${JSON.stringify(userId)},"lists":${meta?.lists ?? "[]"},"projects":[${projects.results.map((p) => p.data).join(",")}],"tasks":[${tasks.map((t) => t.data).join(",")}]}`,
+      );
+    }
+    case "/svc/file-get": {
+      const f = await db.prepare("select content_type, body from files where path = ?").bind(b.path).first<{ content_type: string; body: ArrayBuffer }>();
+      if (!f) return json(null);
+      let bin = "";
+      const bytes = new Uint8Array(f.body);
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return json({ content_type: f.content_type, base64: btoa(bin) });
+    }
+    case "/svc/file-put": {
+      const bin = atob(String(b.base64 ?? ""));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const path = String(b.path);
+      await db
+        .prepare("insert into files (path, user_id, content_type, body) values (?, ?, ?, ?) on conflict (path) do update set body = excluded.body, content_type = excluded.content_type")
+        .bind(path, path.split("/")[0], b.content_type ?? "image/jpeg", bytes.buffer)
+        .run();
+      return json({ ok: true });
+    }
+    case "/svc/tidy": {
+      // Only the write-up changes; the words as written are never touched.
+      const last = await db.prepare("select max(updated_at) as m from notes").first<{ m: string | null }>();
+      let at = now();
+      if (last?.m && last.m >= at) at = new Date(Date.parse(last.m) + 1).toISOString();
+      await db.prepare("update notes set tidy = ?, updated_at = ? where id = ?").bind(b.tidy, at, b.id).run();
+      return json({ ok: true });
+    }
+    case "/svc/usage": {
+      const r = await db.batch([
+        db.prepare("select kind, count(*) as n, sum(length(data)) as bytes from items group by kind"),
+        db.prepare("select count(*) as n from notes"),
+        db.prepare("select count(*) as n, sum(length(body)) as bytes from files"),
+      ]);
+      return json({ items: r[0].results, notes: r[1].results[0], files: r[2].results[0] });
+    }
+  }
+  return json({ error: "Not found" }, 404);
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    const path = url.pathname;
+    const origin = req.headers.get("origin");
+    const c = cors(env, origin);
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: c });
+
+    try {
+      if (path.startsWith("/svc/")) {
+        if (!env.SVC_SECRET || req.headers.get("x-svc-secret") !== env.SVC_SECRET) return json({ error: "Not allowed" }, 401);
+        return await service(req, env, path);
+      }
+
+      // Pictures load in <img>, which can't send a header, so the token rides in the link.
+      if (path.startsWith("/files/") && req.method === "GET") {
+        const userId = await userFromToken(env, url.searchParams.get("t"));
+        const p = decodeURIComponent(path.slice(7));
+        if (!userId || !p.startsWith(`${userId}/`)) return new Response("Not allowed", { status: 401 });
+        const f = await env.DB.prepare("select content_type, body from files where path = ?").bind(p).first<{ content_type: string; body: ArrayBuffer }>();
+        if (!f) return new Response("Not found", { status: 404 });
+        return new Response(new Uint8Array(f.body), { headers: { "content-type": f.content_type, "cache-control": "private, max-age=31536000, immutable" } });
+      }
+
+      const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? null;
+      const userId = await userFromToken(env, token);
+      if (!userId) return json({ error: "Not signed in" }, 401, c);
+      const res = await app(req, env, userId, path, url);
+      for (const [k, v] of Object.entries(c)) res.headers.set(k, v);
+      return res;
+    } catch (e) {
+      return json({ error: (e as Error).message }, 500, c);
+    }
+  },
+
+  // Every minute: ask the app to send whatever reminders are due (web push needs Node, so it runs on Vercel).
+  async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(
+      fetch(`${env.APP_ORIGIN}/api/cron/reminders`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-cron-secret": env.CRON_SECRET },
+        body: "{}",
+      }).then(() => undefined, () => undefined),
+    );
+  },
+};

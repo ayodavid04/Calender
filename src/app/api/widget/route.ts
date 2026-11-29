@@ -1,4 +1,4 @@
-import { serviceClient } from "@/server/send";
+import { svc } from "@/server/cloud";
 import { localToUtc } from "@/server/reminders";
 import { localNow, taskFromText, widgetData } from "@/server/widget";
 import { DEFAULT_SETTINGS, type AppState } from "@/lib/types";
@@ -9,13 +9,12 @@ import { DEFAULT_SETTINGS, type AppState } from "@/lib/types";
 async function findUser(req: Request) {
   const key = new URL(req.url).searchParams.get("key") ?? "";
   if (key.length < 32) return null;
-  const db = serviceClient();
-  // The desk widget polls every minute, so read the slim slice (today and tomorrow), not the whole document.
-  const { data: rows, error } = await db.rpc("planner_slim", { p_widget_key: key, p_days_back: 1, p_days_ahead: 1 });
-  const data = (rows as { user_id: string; data: AppState }[] | null)?.[0];
-  if (error || !data) return null;
-  const state = data.data as AppState;
-  return { db, userId: data.user_id as string, state: { ...state, settings: { ...DEFAULT_SETTINGS, ...state.settings } } };
+  // The desk widget polls every minute, so read the slim slice (today and tomorrow), never the whole planner.
+  const rows = await svc<{ user_id: string; data: AppState }[]>("slim", { widget_key: key, days_back: 1, days_ahead: 1 });
+  const data = rows[0];
+  if (!data) return null;
+  const state = data.data;
+  return { userId: data.user_id, state: { ...state, settings: { ...DEFAULT_SETTINGS, ...state.settings } } };
 }
 
 const noStore = { "Cache-Control": "no-store" };
@@ -50,13 +49,8 @@ export async function POST(req: Request) {
     const nowIso = new Date().toISOString();
     const task = taskFromText(text, found.state, wallClock, crypto.randomUUID(), nowIso);
 
-    // Re-read just before writing so a change made on another device a moment ago isn't lost.
-    const { data: latest, error: readError } = await found.db.from("app_state").select("data").eq("user_id", found.userId).single();
-    if (readError) throw readError;
-    const current = latest.data as AppState;
-    const next: AppState = { ...current, tasks: [...current.tasks, task] };
-    const { error } = await found.db.from("app_state").update({ data: next, updated_at: nowIso }).eq("user_id", found.userId);
-    if (error) throw error;
+    // Saved as one new task row; the open apps pick it up on their next check.
+    await svc("sync", { user_id: found.userId, since: Number.MAX_SAFE_INTEGER, changes: [{ kind: "task", id: task.id, stamp: task.updatedAt ?? task.createdAt, data: task }] }); // since = "send nothing back"
 
     return Response.json({ ok: true, title: task.title, day: task.day, time: task.time }, { headers: noStore });
   } catch (e) {

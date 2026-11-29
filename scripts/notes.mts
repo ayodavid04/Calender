@@ -18,15 +18,12 @@
 // The notes/ folder in each repo is listed in that repo's .git/info/exclude, so it never reaches GitHub.
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { createHash, randomUUID } from "node:crypto";
 import { basename, join } from "node:path";
 import { NOTE_TYPE_NAMES, mergeBuildLog, noteMarkdown, parseBuildLog, slug, taskCode, type Note, type NoteImage, type NoteType } from "../src/lib/notesCore";
 import { sectionPath, withInside } from "../src/lib/spaces";
 import type { List, Project, Task } from "../src/lib/types";
 
-const require = createRequire("C:/dev/planner/package.json");
-const { createClient } = require("@supabase/supabase-js");
 const root = "C:/dev/planner";
 const env = Object.fromEntries(
   readFileSync(`${root}/.env.local`, "utf8")
@@ -34,9 +31,20 @@ const env = Object.fromEntries(
     .filter((l) => l.includes("=") && !l.trim().startsWith("#"))
     .map((l) => [l.slice(0, l.indexOf("=")).trim(), l.slice(l.indexOf("=") + 1).trim().replace(/^"|"$/g, "")]),
 );
-const db = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
-
-const COLUMNS = "id, space_id, section_id, project_id, part_id, task_id, author, kind, title, body, tidy, feeling, day, images, created_at, updated_at, deleted_at";
+// The planner API on Cloudflare (cloud/src/index.ts), called with the service secret from .env.local.
+async function svc<T>(path: string, body: unknown = {}): Promise<T> {
+  const res = await fetch(`${env.PLANNER_API_URL}/svc/${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-svc-secret": env.PLANNER_SVC_SECRET },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `planner API ${res.status}`);
+  return (await res.json()) as T;
+}
+async function download(path: string): Promise<Buffer | null> {
+  const f = await svc<{ base64: string } | null>("file-get", { path });
+  return f ? Buffer.from(f.base64, "base64") : null;
+}
 const CACHE_DIR = `${root}/.notes-sync`;
 const CACHE = `${CACHE_DIR}/cache.json`;
 
@@ -52,18 +60,16 @@ const has = (name: string) => args.includes(`--${name}`);
 
 let userId = "";
 async function plannerParts(withTasks: boolean): Promise<{ lists: List[]; projects: Project[]; tasks: Task[] }> {
-  const cols = `user_id, lists:data->lists, projects:data->projects${withTasks ? ", tasks:data->tasks" : ""}`;
-  const { data, error } = await db.from("app_state").select(cols).limit(1).single();
-  if (error) throw error;
+  const data = await svc<{ user_id: string; lists: List[]; projects: Project[]; tasks: Task[] }>("parts", { with_tasks: withTasks });
   userId = data.user_id;
   return { lists: data.lists ?? [], projects: data.projects ?? [], tasks: data.tasks ?? [] };
 }
 
 async function myId(): Promise<string> {
   if (userId) return userId;
-  const { data, error } = await db.from("app_state").select("user_id").limit(1).single();
-  if (error) throw error;
-  return (userId = data.user_id);
+  const { user_id } = await svc<{ user_id: string | null }>("owner");
+  if (!user_id) throw new Error("No single planner account found");
+  return (userId = user_id);
 }
 
 // ---------- every note, kept in a cache on this laptop so each check only asks for what changed ----------
@@ -92,11 +98,7 @@ async function pull(): Promise<{ cache: Cache; changed: Note[] }> {
   const changed: Note[] = [];
   const me = await myId();
   for (;;) {
-    let q = db.from("notes").select(COLUMNS).eq("user_id", me).order("updated_at", { ascending: true }).limit(500);
-    if (cache.pulledAt) q = q.gt("updated_at", cache.pulledAt);
-    const { data, error } = await q;
-    if (error) throw error;
-    const rows = (data ?? []) as Note[];
+    const rows = await svc<Note[]>("notes", { user_id: me, since: cache.pulledAt });
     if (!rows.length) break;
     const byId = new Map(cache.notes.map((n) => [n.id, n]));
     for (const r of rows) byId.set(r.id, { ...r, images: Array.isArray(r.images) ? r.images : [] });
@@ -223,12 +225,12 @@ async function writeProject(project: Project, notes: Note[], tasks: Map<string, 
       const img = n.images[i];
       const file = join(dir, "images", `${n.id}-${i}.jpg`);
       if (!img.path || existsSync(file)) continue;
-      const { data, error } = await db.storage.from("notes").download(img.path);
-      if (error) {
-        console.log(`  picture on ${n.id} didn't download: ${error.message}`);
+      const data = await download(img.path);
+      if (!data) {
+        console.log(`  picture on ${n.id} didn't download`);
         continue;
       }
-      writeFileSync(file, Buffer.from(await data.arrayBuffer()));
+      writeFileSync(file, data);
       wrote++;
     }
   console.log(`  ${project.name}: ${mine.length} notes, ${wrote} file${wrote === 1 ? "" : "s"} updated in ${dir}`);
@@ -287,11 +289,10 @@ async function importBuildLog(project: Project, notes: Note[], tasks: Task[], dr
       }
       const bytes = readFileSync(abs);
       if (!dry) {
-        const { error } = await db.storage
-          .from("notes")
-          .upload(path, bytes, { contentType: /\.png$/i.test(abs) ? "image/png" : "image/jpeg", upsert: true });
-        if (error) {
-          console.log(`  picture ${rel} didn't upload: ${error.message}`);
+        try {
+          await svc("file-put", { path, content_type: /\.png$/i.test(abs) ? "image/png" : "image/jpeg", base64: bytes.toString("base64") });
+        } catch (e) {
+          console.log(`  picture ${rel} didn't upload: ${(e as Error).message}`);
           continue;
         }
       }
@@ -334,8 +335,7 @@ async function importBuildLog(project: Project, notes: Note[], tasks: Task[], dr
       created_at: createdAt,
       deleted_at: null,
     };
-    const { error } = await db.from("notes").upsert(row);
-    if (error) throw error;
+    await svc("save-note", { user_id: me, note: row });
   }
   if (changed && !dry) console.log(`  ${project.name}: ${changed} section${changed === 1 ? "" : "s"} of docs/notes.md now in the planner`);
   return owned;
@@ -363,13 +363,13 @@ async function writeBuildLog(project: Project, notes: Note[], tasks: Map<string,
       const name = `${code}-planner-${n.id.slice(0, 8)}-${i + 1}.jpg`;
       images.push(`screenshots/build/${name}`);
       if (dry || !img.path || existsSync(join(shotDir, name))) continue;
-      const { data, error } = await db.storage.from("notes").download(img.path);
-      if (error) {
-        console.log(`  picture on ${n.id} didn't download: ${error.message}`);
+      const data = await download(img.path);
+      if (!data) {
+        console.log(`  picture on ${n.id} didn't download`);
         continue;
       }
       mkdirSync(shotDir, { recursive: true });
-      writeFileSync(join(shotDir, name), Buffer.from(await data.arrayBuffer()));
+      writeFileSync(join(shotDir, name), data);
     }
     const body = [n.kind === "decision" && n.title ? `Decision: ${n.title}` : "", n.body].filter(Boolean).join("\n");
     entries.push({ id: n.id, header: task.title, body, images });
@@ -469,8 +469,7 @@ async function tidy() {
   for (const { id, tidy } of items) {
     if (!id || !tidy?.trim()) continue;
     // Only the write-up changes. David's words are never touched.
-    const { error } = await db.from("notes").update({ tidy: tidy.trim() }).eq("id", id);
-    if (error) throw error;
+    await svc("tidy", { id, tidy: tidy.trim() });
   }
   console.log(`Saved ${items.length} write-up${items.length === 1 ? "" : "s"}.`);
 }
@@ -532,8 +531,7 @@ async function add() {
     images: [],
     created_at: now,
   };
-  const { error } = await db.from("notes").insert(row);
-  if (error) throw error;
+  await svc("save-note", { user_id: row.user_id, note: row });
   console.log(`Added to ${[space?.name, ...sectionPath(space, section?.id).map((x) => x.name), project?.name, part?.title].filter(Boolean).join(" / ") || "the journal"}.`);
 }
 

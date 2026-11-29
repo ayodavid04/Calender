@@ -1,3 +1,6 @@
 backups/
 .netlify/
 supabase/.temp/
+offline
+.notes-sync
+backups

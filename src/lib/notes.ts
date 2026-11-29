@@ -1,22 +1,20 @@
 "use client";
 
-import type { RealtimeChannel } from "@supabase/supabase-js";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { mergeNotes, type Note, type NoteImage } from "./notesCore";
-import { supabase, useSync } from "./sync";
+import { API, api, cloudEnabled, fileUrl, savedToken } from "./api";
+import { useSync } from "./sync";
 
 export * from "./notesCore";
 
 /**
- * Notes live in their own Supabase table, one row each (see supabase/notes.sql), not in the planner document.
+ * Notes live in their own table on the planner API, one row each (see cloud/schema.sql), not in the planner document.
  * This device keeps a copy of every note so they show at once and work offline. A new or changed note is saved
  * here first and marked "to upload"; uploads retry until they work, so nothing written is lost.
  * Each device only pulls notes changed since its last pull.
  */
 
 const KEY = "planner:notes:v1";
-const COLUMNS =
-  "id, space_id, section_id, project_id, part_id, task_id, author, kind, title, body, tidy, feeling, day, images, created_at, updated_at, deleted_at";
 
 export type NotesStatus = "local" | "loading" | "ready" | "offline";
 
@@ -26,6 +24,8 @@ interface Saved {
   pending: string[];
   /** The newest server updated_at seen: the next pull asks for anything after it. */
   pulledAt: string | null;
+  /** Which backend pulledAt belongs to. A copy from before the Cloudflare move uploads all its notes once. */
+  backend?: string;
 }
 
 interface NotesState {
@@ -37,7 +37,7 @@ interface NotesState {
 }
 
 let saved: Saved = { user: null, notes: [], pending: [], pulledAt: null };
-let state: NotesState = { status: supabase ? "loading" : "local", notes: [], waiting: 0 };
+let state: NotesState = { status: cloudEnabled ? "loading" : "local", notes: [], waiting: 0 };
 const listeners = new Set<() => void>();
 let loaded = false;
 
@@ -68,7 +68,7 @@ function publish(patch: Partial<NotesState> = {}) {
 }
 
 let userId: string | null = null;
-let channel: RealtimeChannel | null = null;
+let tickTimer: ReturnType<typeof setInterval> | null = null;
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let retries = 0;
@@ -77,7 +77,7 @@ let again = false;
 
 /** Pull what changed, then upload what's waiting. One run at a time; a call during a run queues one more. */
 async function syncNotes(): Promise<void> {
-  if (!supabase || !userId) return;
+  if (!cloudEnabled || !userId) return;
   if (busy) {
     again = true;
     return busy;
@@ -108,11 +108,7 @@ async function syncNotes(): Promise<void> {
 
 async function pull() {
   for (;;) {
-    let q = supabase!.from("notes").select(COLUMNS).order("updated_at", { ascending: true }).limit(500);
-    if (saved.pulledAt) q = q.gt("updated_at", saved.pulledAt);
-    const { data, error } = await q;
-    if (error) throw error;
-    const rows = (data ?? []) as Note[];
+    const rows = await api<Note[]>(`/notes${saved.pulledAt ? `?since=${encodeURIComponent(saved.pulledAt)}` : ""}`);
     if (!rows.length) return;
     saved = { ...saved, notes: mergeNotes(saved.notes, rows, new Set(saved.pending)), pulledAt: rows[rows.length - 1].updated_at };
     persist();
@@ -131,8 +127,7 @@ async function push() {
     const images = await uploadImages(note);
     const { updated_at: _skip, ...row } = { ...note, images };
     void _skip;
-    const { data, error } = await supabase!.from("notes").upsert({ ...row, user_id: userId }).select("updated_at").single();
-    if (error) throw error;
+    const data = await api<{ updated_at: string }>("/notes", { method: "POST", body: JSON.stringify(row) });
     // The server's copy is now the same as this one (with the server's time on it).
     const done = { ...note, images, updated_at: (data as { updated_at: string }).updated_at };
     saved = { ...saved, notes: saved.notes.map((n) => (n.id === id ? done : n)), pending: saved.pending.filter((x) => x !== id) };
@@ -152,8 +147,7 @@ async function uploadImages(note: Note): Promise<NoteImage[]> {
     }
     const path = `${userId}/${note.id}/${i}-${Date.now()}.jpg`;
     const blob = await (await fetch(img.local)).blob();
-    const { error } = await supabase!.storage.from("notes").upload(path, blob, { contentType: "image/jpeg", upsert: true });
-    if (error) throw error;
+    await api(`/files/${path}`, { method: "PUT", body: blob, headers: { "content-type": "image/jpeg" } });
     out.push({ path, w: img.w, h: img.h });
   }
   return out;
@@ -169,23 +163,23 @@ const onWake = () => {
 };
 
 function start(id: string) {
-  if (userId === id || !supabase) return;
+  if (userId === id || !cloudEnabled) return;
   stop();
   load();
-  // Someone else signing in on this device starts from nothing.
-  if (saved.user && saved.user !== id) saved = { user: id, notes: [], pending: [], pulledAt: null };
+  if (saved.backend !== API) {
+    // First run on the Cloudflare API: this copy's notes were on Supabase, so upload every one of them once
+    // (the server keeps them by id) and pull from the start.
+    const all = saved.notes.map((n) => n.id);
+    saved = { ...saved, user: id, pending: [...new Set([...saved.pending, ...all])], pulledAt: null, backend: API };
+  } else if (saved.user && saved.user !== id) {
+    // Someone else signing in on this device starts from nothing.
+    saved = { user: id, notes: [], pending: [], pulledAt: null, backend: API };
+  }
   saved = { ...saved, user: id };
+  persist();
   userId = id;
-  channel = supabase
-    .channel(`notes:${id}`)
-    .on("postgres_changes", { event: "*", schema: "public", table: "notes", filter: `user_id=eq.${id}` }, (payload) => {
-      const row = payload.new as Note | undefined;
-      if (!row?.id) return;
-      saved = { ...saved, notes: mergeNotes(saved.notes, [row], new Set(saved.pending)) };
-      persist();
-      publish();
-    })
-    .subscribe();
+  // Other devices' notes arrive within a minute while the app is on screen (a few bytes when nothing changed).
+  tickTimer = setInterval(() => document.visibilityState === "visible" && void syncNotes(), 60000);
   document.addEventListener("visibilitychange", onWake);
   window.addEventListener("focus", onWake);
   window.addEventListener("online", onWake);
@@ -194,8 +188,8 @@ function start(id: string) {
 
 function stop() {
   userId = null;
-  if (channel) supabase?.removeChannel(channel);
-  channel = null;
+  if (tickTimer) clearInterval(tickTimer);
+  tickTimer = null;
   if (retryTimer) clearTimeout(retryTimer);
   retryTimer = null;
   document.removeEventListener("visibilitychange", onWake);
@@ -302,33 +296,9 @@ export async function pictureFromFile(file: File): Promise<NoteImage> {
   }
 }
 
-const signed = new Map<string, { url: string; until: number }>();
-
-/** A link to show a note's picture: the local copy until it's uploaded, then a private link that lasts an hour. */
+/** A link to show a note's picture: the local copy until it's uploaded, then a private link with this device's token. */
 export function usePicture(img: NoteImage): string | null {
-  const [got, setGot] = useState<{ path: string; url: string } | null>(null);
-  useEffect(() => {
-    if (img.local || !img.path || !supabase) return;
-    let live = true;
-    const hit = signed.get(img.path);
-    const ready: Promise<string | null> =
-      hit && hit.until > Date.now()
-        ? Promise.resolve(hit.url)
-        : supabase.storage
-            .from("notes")
-            .createSignedUrl(img.path, 3600)
-            .then(({ data }) => {
-              if (!data?.signedUrl) return null;
-              signed.set(img.path, { url: data.signedUrl, until: Date.now() + 3500 * 1000 });
-              return data.signedUrl;
-            });
-    void ready.then((url) => {
-      if (live && url) setGot({ path: img.path, url });
-    });
-    return () => {
-      live = false;
-    };
-  }, [img.local, img.path]);
   if (img.local) return img.local;
-  return got && got.path === img.path ? got.url : null;
+  if (!img.path || !savedToken()) return null;
+  return fileUrl(img.path);
 }
