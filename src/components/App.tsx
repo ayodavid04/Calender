@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { acknowledge, saveSettings, syncRoutines, useAppState } from "@/lib/store";
 import { cloudEnabled, initSync, useSync } from "@/lib/sync";
-import { registerServiceWorker, reloadWhenUpdated } from "@/lib/push";
+import { registerServiceWorker, reloadWhenUpdated, resavePushSubscription } from "@/lib/push";
 import { toDate, todayYmd } from "@/lib/dates";
 import { noteTarget } from "@/lib/home";
 import { useNotes } from "@/lib/notes";
@@ -75,6 +75,10 @@ export default function App() {
     reloadWhenUpdated();
   }, []);
   const sync = useSync();
+  const signedIn = !!sync.session;
+  useEffect(() => {
+    if (signedIn) void resavePushSubscription();
+  }, [signedIn]);
 
   if (cloudEnabled && sync.status === "starting") return <div className="h-dvh" />;
   if (cloudEnabled && !sync.session) return <Login />;

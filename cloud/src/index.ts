@@ -8,7 +8,9 @@
 //   the app:       Authorization: Bearer <session token>   (token made by /svc/session after the Vercel login check)
 //   Vercel server: x-svc-secret: <SVC_SECRET>               (reminders, widget, sign-in, DM webhook, scripts)
 
-interface Env {
+import { runSupaWatch, type WatchEnv } from "./supawatch";
+
+interface Env extends WatchEnv {
   DB: D1Database;
   SVC_SECRET: string;
   APP_ORIGIN: string; // https://davids-planner.vercel.app
@@ -324,6 +326,8 @@ async function service(req: Request, env: Env, path: string): Promise<Response> 
       return json(await pullNotes(env, String(b.user_id), (b.since as string) ?? null));
     case "/svc/save-note":
       return json(await saveNote(env, String(b.user_id), b.note as Row));
+    case "/svc/supa-watch":
+      return json(await runSupaWatch(env));
     case "/svc/push-subs":
       return json((await db.prepare("select endpoint, p256dh, auth from push_subscriptions where user_id = ?").bind(b.user_id).all()).results);
     case "/svc/push-sub-delete":
@@ -428,7 +432,9 @@ export default {
   },
 
   // Every minute: ask the app to send whatever reminders are due (web push needs Node, so it runs on Vercel).
-  async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext) {
+  // Once an hour (at :05) also check Supabase usage, so a quota warning arrives before a block.
+  async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext) {
+    if (new Date(event.scheduledTime).getUTCMinutes() === 5) ctx.waitUntil(runSupaWatch(env).then(() => undefined, (e) => console.error("supa-watch", e)));
     ctx.waitUntil(
       fetch(`${env.APP_ORIGIN}/api/cron/reminders`, {
         method: "POST",

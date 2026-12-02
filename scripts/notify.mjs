@@ -1,11 +1,12 @@
 // Sends a push to every device David turned notifications on for, from outside the app
-// (the trading paper log and the job list use it). Reads keys from .env.local; prints only counts.
+// (the trading paper log, the job list and the post batch use it).
+// Goes through the app's /api/cron/notify on Vercel, which reads devices from the planner API on
+// Cloudflare. It used to read them from Supabase, which broke whenever Supabase was blocked.
+// Reads CRON_SECRET from .env.local; prints only counts.
 //   node scripts/notify.mjs "Title" "Body" [url]
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createClient } from "@supabase/supabase-js";
-import webpush from "web-push";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const env = Object.fromEntries(
@@ -21,24 +22,15 @@ if (!title) {
   process.exit(1);
 }
 
-webpush.setVapidDetails(env.VAPID_SUBJECT ?? "mailto:admin@example.com", env.NEXT_PUBLIC_VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY);
-const db = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
-const { data: subs, error } = await db.from("push_subscriptions").select("endpoint, p256dh, auth");
-if (error) throw error;
-
-let sent = 0;
-for (const s of subs ?? []) {
-  try {
-    await webpush.sendNotification(
-      { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-      JSON.stringify({ title, body, url, tag: `notify-${Date.now()}` }),
-      { TTL: 60 * 60, urgency: "high" },
-    );
-    sent++;
-  } catch (e) {
-    const status = e?.statusCode;
-    if (status === 404 || status === 410) await db.from("push_subscriptions").delete().eq("endpoint", s.endpoint);
-    else console.error("push failed", status, e?.message);
-  }
+const origin = env.APP_ORIGIN ?? "https://davids-planner.vercel.app";
+const res = await fetch(`${origin}/api/cron/notify`, {
+  method: "POST",
+  headers: { "content-type": "application/json", "x-cron-secret": env.CRON_SECRET },
+  body: JSON.stringify({ title, body, url, tag: `notify-${Date.now()}` }),
+});
+const out = await res.json().catch(() => ({}));
+if (!res.ok) {
+  console.error("push failed", res.status, out.error ?? "");
+  process.exit(1);
 }
-console.log(`pushed to ${sent} of ${subs?.length ?? 0} devices`);
+console.log(`pushed to ${out.sent} of ${out.devices} devices`);

@@ -88,6 +88,23 @@ export async function enablePush(): Promise<string | null> {
   }
 }
 
+/**
+ * Re-registers this device's existing push subscription with the planner API on every sign-in.
+ * Devices that turned notifications on before the move to Cloudflare (29 Nov 2026) kept their
+ * browser subscription but were never saved in the new database, so no reminder reached them.
+ * Saving is an upsert, so doing it every launch is harmless.
+ */
+export async function resavePushSubscription() {
+  try {
+    if (process.env.NODE_ENV !== "production" || !pushSupported() || Notification.permission !== "granted") return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = await reg?.pushManager.getSubscription();
+    if (sub) await savePushSubscription(sub);
+  } catch {
+    // offline or signed out: the next launch tries again
+  }
+}
+
 export async function sendTestPush(): Promise<string> {
   const token = await accessToken();
   if (!token) return "Sign in first.";
