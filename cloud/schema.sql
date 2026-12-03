@@ -102,6 +102,42 @@ create table if not exists inbox_messages (
 );
 create index if not exists inbox_messages_thread on inbox_messages (thread_id, created_at);
 
+-- Travinyx sales (the Sales page under the Travinyx space). The laptop pushes leads from
+-- prospects/ops/leads-master.csv (data); stage and the TPS check are the app's and a push never touches them.
+create table if not exists sales_leads (
+  user_id text not null,
+  id text not null,                -- the lead id from the CSV, e.g. WIG01-001
+  data text not null,              -- name, area, problem, call script, gate columns (JSON)
+  stage text not null default 'new',   -- new | contacted | talking | proposal | won | lost
+  tps text,                        -- clear | listed, set in the app before calling
+  tps_at text,
+  tps_exported integer not null default 1,  -- 0 = the laptop still has to write it into leads-master.csv
+  updated_at text not null,
+  primary key (user_id, id)
+);
+create index if not exists sales_leads_pull on sales_leads (user_id, updated_at);
+
+-- Calls and follow-ups logged in the app. The laptop appends them to prospects/ops/contact-log.csv.
+create table if not exists sales_log (
+  id text primary key,
+  user_id text not null,
+  lead_id text not null,
+  channel text not null,           -- call | email
+  outcome text not null,
+  note text,
+  next_date text,
+  created_at text not null,
+  exported_at text
+);
+create index if not exists sales_log_lead on sales_log (user_id, lead_id);
+
+-- One small document the laptop writes: follow-ups due, things waiting on David, markets, agents.
+create table if not exists sales_board (
+  user_id text primary key,
+  data text not null,
+  updated_at text not null
+);
+
 -- The every-minute jobs (reminders, widget) read only the rows they need, not every item:
 -- D1's free plan counts rows read, so a full scan every minute would add up.
 create index if not exists items_kind on items (kind, user_id);

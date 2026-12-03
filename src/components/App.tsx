@@ -27,6 +27,7 @@ import { QuickAdd } from "./QuickAdd";
 import { Segmented, Sheet } from "./Sheet";
 import { Badge, isCrm, modeOf, type CrmPlace, type Place } from "./Sidebar";
 import { SpaceView } from "./Space";
+import { SalesView } from "./Sales";
 import { flatSections, parseSpacePlace } from "@/lib/spaces";
 import { JournalView, TonightSheet, dayEntry } from "./Journal";
 import { NoteComposer } from "./Notes";
@@ -183,7 +184,7 @@ function Planner() {
     if (isCrm(p)) setLastCrm(p);
     else if (isMsg(p)) {
       if (!p.startsWith("dm:")) setLastMsgList(p);
-    } else if (p !== "home" && p !== "calendar" && p !== "routines" && p !== "matrix" && p !== "focus" && p !== "journal") setLastView(p);
+    } else if (p !== "home" && p !== "calendar" && p !== "routines" && p !== "matrix" && p !== "focus" && p !== "journal" && p !== "sales") setLastView(p);
     // Lists, tags and Completed open from the Projects panel, so the briefcase goes back to them.
     if (p.startsWith("list:") || p.startsWith("tag:") || p === "closed") setLastCrm(p as CrmPlace);
     setDrawer(false);
@@ -312,6 +313,8 @@ function Planner() {
             <FocusView onMenu={() => setDrawer(true)} />
           ) : safePlace === "journal" ? (
             <JournalView onMenu={() => setDrawer(true)} />
+          ) : safePlace === "sales" ? (
+            <SalesView onMenu={() => setDrawer(true)} />
           ) : safePlace.startsWith("list:") ? (
             <SpaceView key={safePlace} {...parseSpacePlace(safePlace)} onMenu={() => setDrawer(true)} onPick={pick} />
           ) : (

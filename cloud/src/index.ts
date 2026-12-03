@@ -222,6 +222,151 @@ async function inboxReceive(env: Env, p: Row) {
   return { thread_id: thread.id, inserted, name: t?.name ?? null, username: t?.username ?? null, client_id: t?.client_id ?? null };
 }
 
+/* ---------------- Travinyx sales ---------------- */
+
+const STAGES = new Set(["new", "contacted", "talking", "proposal", "won", "lost"]);
+const LEAD_COLS = "id, data, stage, tps, tps_at, updated_at";
+
+/** The leads changed since `since` (all of them the first time), the board if it changed, and the log for those leads. */
+async function salesPull(env: Env, userId: string, since: string | null) {
+  const db = env.DB;
+  const [leads, board, log] = await db.batch([
+    since
+      ? db.prepare(`select ${LEAD_COLS} from sales_leads where user_id = ? and updated_at > ? order by updated_at limit 1000`).bind(userId, since)
+      : db.prepare(`select ${LEAD_COLS} from sales_leads where user_id = ? order by updated_at limit 1000`).bind(userId),
+    db.prepare("select data, updated_at from sales_board where user_id = ? and (? is null or updated_at > ?)").bind(userId, since, since),
+    since
+      ? db.prepare("select id, lead_id, channel, outcome, note, next_date, created_at from sales_log where user_id = ? and created_at > ? order by created_at").bind(userId, since)
+      : db.prepare("select id, lead_id, channel, outcome, note, next_date, created_at from sales_log where user_id = ? order by created_at desc limit 500").bind(userId),
+  ]);
+  const rows = leads.results as { id: string; data: string; stage: string; tps: string | null; tps_at: string | null; updated_at: string }[];
+  const b = board.results[0] as { data: string; updated_at: string } | undefined;
+  const top = [since ?? "", b?.updated_at ?? "", ...rows.map((r) => r.updated_at), ...(log.results as { created_at: string }[]).map((l) => l.created_at)].sort().pop() || null;
+  // Built as text so stored JSON passes straight through.
+  const leadJson = rows.map(
+    (r) => `{"id":${JSON.stringify(r.id)},"stage":${JSON.stringify(r.stage)},"tps":${JSON.stringify(r.tps)},"tps_at":${JSON.stringify(r.tps_at)},"data":${r.data}}`,
+  );
+  return `{"at":${JSON.stringify(top)},"leads":[${leadJson.join(",")}],"board":${b ? b.data : "null"},"log":${JSON.stringify(log.results)}}`;
+}
+
+/** A time after every row already stored, so pulls by updated_at never skip one. */
+async function salesStamp(env: Env, userId: string) {
+  const last = await env.DB.prepare("select max(m) as m from (select max(updated_at) as m from sales_leads where user_id = ?1 union all select max(created_at) from sales_log where user_id = ?1)")
+    .bind(userId)
+    .first<{ m: string | null }>();
+  let at = now();
+  if (last?.m && last.m >= at) at = new Date(Date.parse(last.m) + 1).toISOString();
+  return at;
+}
+
+/** What a logged call does to the lead's stage. A lead already further on stays where it is. */
+const OUTCOME_STAGE: Record<string, string> = {
+  talked: "talking",
+  "not interested": "lost",
+  "no answer": "contacted",
+  voicemail: "contacted",
+  gatekeeper: "contacted",
+  "call back": "contacted",
+  sent: "contacted",
+};
+
+async function salesLog(env: Env, userId: string, b: Row) {
+  if (typeof b.id !== "string" || typeof b.lead_id !== "string" || typeof b.outcome !== "string") throw new Error("id, lead_id and outcome needed");
+  const at = await salesStamp(env, userId);
+  const stage = OUTCOME_STAGE[b.outcome];
+  const stmts = [
+    env.DB.prepare("insert into sales_log (id, user_id, lead_id, channel, outcome, note, next_date, created_at) values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (id) do nothing").bind(
+      b.id,
+      userId,
+      b.lead_id,
+      b.channel === "email" ? "email" : "call",
+      b.outcome,
+      (b.note as string) || null,
+      (b.next_date as string) || null,
+      at,
+    ),
+  ];
+  if (stage)
+    stmts.push(
+      env.DB.prepare(
+        `update sales_leads set stage = ?1, updated_at = ?2 where user_id = ?3 and id = ?4
+           and ((?1 = 'lost' and stage != 'won') or (stage in ('new','contacted') and ?1 != stage))`,
+      ).bind(stage, at, userId, b.lead_id),
+    );
+  await env.DB.batch(stmts);
+  return { at };
+}
+
+async function salesLead(env: Env, userId: string, id: string, b: Row) {
+  const at = await salesStamp(env, userId);
+  if (typeof b.stage === "string") {
+    if (!STAGES.has(b.stage)) throw new Error("unknown stage");
+    await env.DB.prepare("update sales_leads set stage = ?, updated_at = ? where user_id = ? and id = ?").bind(b.stage, at, userId, id).run();
+  }
+  if ("tps" in b) {
+    const tps = b.tps === "clear" || b.tps === "listed" ? b.tps : null;
+    await env.DB.prepare("update sales_leads set tps = ?, tps_at = ?, tps_exported = 0, updated_at = ? where user_id = ? and id = ?")
+      .bind(tps, tps ? at.slice(0, 10) : null, at, userId, id)
+      .run();
+  }
+  return { at };
+}
+
+/** From the laptop: leads (data only, stage only on a lead's first push) and the board. */
+async function salesPush(env: Env, userId: string, b: Row) {
+  const db = env.DB;
+  const at = await salesStamp(env, userId);
+  const leads = (b.leads as { id: string; data: unknown; stage?: string }[]) ?? [];
+  const stmts: D1PreparedStatement[] = [];
+  for (const l of leads) {
+    if (typeof l.id !== "string") continue;
+    stmts.push(
+      db
+        .prepare(
+          `insert into sales_leads (user_id, id, data, stage, updated_at) values (?1, ?2, ?3, ?4, ?5)
+           on conflict (user_id, id) do update set data = excluded.data, updated_at = excluded.updated_at where sales_leads.data != excluded.data`,
+        )
+        .bind(userId, l.id, JSON.stringify(l.data), STAGES.has(l.stage ?? "") ? l.stage : "new", at),
+    );
+  }
+  if (b.board !== undefined)
+    stmts.push(
+      db
+        .prepare("insert into sales_board (user_id, data, updated_at) values (?1, ?2, ?3) on conflict (user_id) do update set data = excluded.data, updated_at = excluded.updated_at where sales_board.data != excluded.data")
+        .bind(userId, JSON.stringify(b.board), at),
+    );
+  let changed = 0;
+  for (let i = 0; i < stmts.length; i += 50) for (const r of await db.batch(stmts.slice(i, i + 50))) changed += r.meta.changes ?? 0;
+  return { changed };
+}
+
+/** For the laptop: calls not yet in contact-log.csv, and TPS checks not yet in leads-master.csv. */
+async function salesOut(env: Env, userId: string) {
+  const [log, tps] = await env.DB.batch([
+    env.DB.prepare("select id, lead_id, channel, outcome, note, next_date, created_at from sales_log where user_id = ? and exported_at is null order by created_at").bind(userId),
+    env.DB.prepare("select id, tps, tps_at from sales_leads where user_id = ? and tps_exported = 0").bind(userId),
+  ]);
+  return { log: log.results, tps: tps.results };
+}
+
+async function salesExported(env: Env, userId: string, b: Row) {
+  const at = now();
+  const stmts = [
+    ...((b.log_ids as string[]) ?? []).map((id) => env.DB.prepare("update sales_log set exported_at = ? where user_id = ? and id = ?").bind(at, userId, id)),
+    ...((b.tps_ids as string[]) ?? []).map((id) => env.DB.prepare("update sales_leads set tps_exported = 1 where user_id = ? and id = ?").bind(userId, id)),
+  ];
+  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+  return { ok: true };
+}
+
+/** The one account, for laptop scripts that don't pass user_id. */
+async function ownerId(env: Env, b: Row): Promise<string> {
+  if (typeof b.user_id === "string") return b.user_id;
+  const { results } = await env.DB.prepare("select id from users limit 2").all<{ id: string }>();
+  if (results.length !== 1) throw new Error("More than one account: pass user_id");
+  return results[0].id;
+}
+
 /* ---------------- routes ---------------- */
 
 async function app(req: Request, env: Env, userId: string, path: string, url: URL): Promise<Response> {
@@ -249,6 +394,9 @@ async function app(req: Request, env: Env, userId: string, path: string, url: UR
       .run();
     return json({ path: p });
   }
+  if (path === "/sales" && req.method === "GET") return json(await salesPull(env, userId, url.searchParams.get("since")));
+  if (path === "/sales/log" && req.method === "POST") return json(await salesLog(env, userId, await body()));
+  if (path.startsWith("/sales/lead/") && req.method === "PATCH") return json(await salesLead(env, userId, decodeURIComponent(path.slice(12)), await body()));
   if (path === "/push/subscribe" && req.method === "POST") {
     const b = await body();
     await db
@@ -384,6 +532,13 @@ async function service(req: Request, env: Env, path: string): Promise<Response> 
       await db.prepare("update notes set tidy = ?, updated_at = ? where id = ?").bind(b.tidy, at, b.id).run();
       return json({ ok: true });
     }
+    // Travinyx sales, from scripts/sales.mts on the laptop.
+    case "/svc/sales-push":
+      return json(await salesPush(env, await ownerId(env, b), b));
+    case "/svc/sales-out":
+      return json(await salesOut(env, await ownerId(env, b)));
+    case "/svc/sales-exported":
+      return json(await salesExported(env, await ownerId(env, b), b));
     case "/svc/usage": {
       const r = await db.batch([
         db.prepare("select kind, count(*) as n, sum(length(data)) as bytes from items group by kind"),

@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planner v6 mockup: Travinyx sales</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --canvas:#f9fbfd;--rail:#f4f7fb;--panel:#f4f7fb;--surface:#fff;--sunken:#f1f4f8;--hover:rgba(14,26,43,.045);
+  --line:#e3e7ec;--line-strong:#d0d6de;--ink:#0e1a2b;--ink-2:#3b4757;--muted:#667180;
+  --accent:#136ad0;--accent-ink:#fff;--accent-soft:rgba(23,121,225,.1);--danger:#c4242a;--warn:#b26a00;--ok:#2f7d57;
+  --r-sm:5px;--r-md:8px;--r-lg:14px;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --canvas:#0f1216;--rail:#0b0d10;--panel:#12161b;--surface:#171b21;--sunken:#1d232b;--hover:rgba(230,240,255,.05);
+  --line:#252c35;--line-strong:#323b46;--ink:#e8edf3;--ink-2:#c0c8d2;--muted:#8b95a1;
+  --accent:#6ea8ff;--accent-ink:#0b0d10;--accent-soft:rgba(110,168,255,.14);--danger:#f06b6b;--warn:#e5a93b;--ok:#5cc08d;
+}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--canvas);color:var(--ink);font:14px/1.45 "Geist","Inter",-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;font-feature-settings:"tnum"}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0;text-align:left}
+svg{display:block;flex:none}
+.app{display:flex;height:100vh}
+
+/* Sidebar, as in Clients.tsx CrmNav */
+.side{width:256px;flex:none;border-right:1px solid var(--line);background:var(--panel);padding:12px 10px;overflow-y:auto;display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:10px;width:100%;padding:7px 10px;border-radius:var(--r-sm);font-size:13.5px;color:var(--ink-2)}
+.row:hover{background:var(--hover);color:var(--ink)}
+.row .lead{width:18px;display:flex;justify-content:center;color:var(--muted)}
+.row .n{margin-left:auto;font-size:12px;color:var(--muted)}
+.row.on{background:var(--hover);color:var(--ink);font-weight:500}
+.row.on .lead{color:var(--accent)}
+.head{display:flex;align-items:center;justify-content:space-between;margin:22px 0 4px;padding:0 10px;font-size:12px;font-weight:500;color:var(--muted)}
+.sub{margin-left:30px;border-left:1px solid var(--line);padding-left:2px}
+.sub .row{font-size:13px}
+.dot{width:9px;height:9px;border-radius:99px}
+.sdot{width:5px;height:5px;border-radius:99px;background:var(--line-strong)}
+.newtag{font-size:10.5px;font-weight:600;color:var(--accent);background:var(--accent-soft);border-radius:99px;padding:1px 7px;margin-left:auto}
+.sync{margin-top:auto;display:flex;gap:8px;align-items:center;padding:16px 10px 0;font-size:11.5px;color:var(--muted)}
+.sync i{width:6px;height:6px;border-radius:99px;background:#3f9b6e}
+
+/* Main */
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+header{max-width:1480px;width:100%;margin:0 auto;padding:24px 32px 14px}
+h1{font-size:26px;font-weight:600;letter-spacing:-.015em;margin:0;line-height:1}
+.lede{margin:9px 0 0;font-size:13.5px;color:var(--ink-2)}
+.lede a{color:var(--accent);font-weight:500;text-decoration:none}
+.lede a:hover{text-decoration:underline}
+.tabs{display:flex;gap:4px;margin-top:16px;border-bottom:1px solid var(--line)}
+.tab{padding:8px 12px;font-size:13.5px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab:hover{color:var(--ink)}
+.tab.on{color:var(--ink);font-weight:500;border-color:var(--accent)}
+.tab .c{font-size:12px;color:var(--muted);margin-left:5px}
+.scroll{flex:1;overflow-y:auto;padding:4px 32px 40px}
+.wrap{max-width:1480px;margin:0 auto}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(380px,.75fr);gap:16px}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}
+.card{border:1px solid var(--line);background:var(--surface);border-radius:var(--r-lg);padding:16px 20px}
+.ct{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px;font-size:13px;font-weight:500;color:var(--muted)}
+.ct b{font-weight:500;color:var(--ink-2)}
+.link{font-size:13px;font-weight:500;color:var(--accent)}
+.link:hover{text-decoration:underline}
+.pane{display:none}.pane.on{display:block}
+
+/* Call list */
+.lead-row{border-top:1px solid var(--line)}
+.lead-row:first-of-type{border-top:0}
+.lr{display:flex;align-items:flex-start;gap:12px;width:100%;padding:10px 0}
+.when{width:96px;flex:none;font-size:12.5px;color:var(--muted);padding-top:1px}
+.who{flex:1;min-width:0}
+.who .nm,.who .ds{display:block}
+.who .nm{font-size:13.5px;color:var(--ink);font-weight:500}
+.who .ds{font-size:12.5px;color:var(--muted);margin-top:1px}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.chip{font-size:11.5px;border-radius:99px;padding:1px 8px;border:1px solid var(--line);color:var(--ink-2);background:var(--sunken);white-space:nowrap}
+.chip.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 35%,transparent);background:color-mix(in srgb,var(--ok) 9%,transparent)}
+.chip.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 35%,transparent);background:color-mix(in srgb,var(--warn) 9%,transparent)}
+.chip.no{color:var(--muted);text-decoration:line-through;background:transparent}
+.chev{color:var(--muted);padding-top:2px}
+.open{margin:0 0 14px 108px;padding:12px 14px;background:var(--sunken);border-radius:var(--r-md)}
+.open p{margin:0 0 8px;font-size:13px;color:var(--ink-2)}
+.open .lbl{display:block;font-size:11.5px;color:var(--muted);margin-bottom:2px}
+.open .q{font-size:14px;color:var(--ink);font-weight:500}
+.outs{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.btn{font-size:12.5px;font-weight:500;border:1px solid var(--line-strong);background:var(--surface);border-radius:var(--r-md);padding:5px 10px;color:var(--ink-2)}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.note{margin-top:10px;width:100%;border:1px solid var(--line);background:var(--surface);border-radius:var(--r-md);padding:7px 10px;font:inherit;font-size:13px;color:var(--muted)}
+.more{font-size:12.5px;color:var(--muted);padding-top:6px}
+
+/* Small lists */
+.li{display:flex;gap:12px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line);font-size:13.5px}
+.li:first-of-type{border-top:0}
+.li .k{width:112px;flex:none;font-size:12.5px;color:var(--muted);padding-top:1px}
+.li .v{flex:1;min-width:0}
+.li .v small{display:block;font-size:12.5px;color:var(--muted);margin-top:1px}
+.li .late{color:var(--danger)}
+.wait{border-left:3px solid var(--accent);background:var(--sunken);border-radius:var(--r-md);padding:10px 12px;margin-top:8px}
+.wait:first-of-type{margin-top:0}
+.wait h3{margin:0;font-size:13.5px;font-weight:600}
+.wait p{margin:2px 0 8px;font-size:12.5px;color:var(--muted)}
+.wait.warn{border-color:var(--warn)}
+
+/* Pipeline */
+.board{display:grid;grid-template-columns:repeat(6,minmax(170px,1fr));gap:12px;overflow-x:auto;padding-bottom:6px}
+.colm{background:var(--sunken);border-radius:var(--r-lg);padding:10px;min-height:340px}
+.colm h3{display:flex;justify-content:space-between;margin:2px 4px 10px;font-size:13px;font-weight:600}
+.colm h3 span{font-weight:500;color:var(--muted)}
+.pc{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:9px 10px;margin-bottom:8px;font-size:13px}
+.pc .t{font-weight:500}
+.pc .m{font-size:12px;color:var(--muted);margin-top:2px}
+.pc.dim{opacity:.65}
+.empty{font-size:12.5px;color:var(--muted);padding:6px 4px}
+
+/* Markets + agents tables */
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{text-align:left;font-size:12px;font-weight:500;color:var(--muted);padding:6px 10px 8px;border-bottom:1px solid var(--line)}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+td small{display:block;color:var(--muted);font-size:12.5px}
+.v-go{color:var(--ok);font-weight:500}.v-maybe{color:var(--warn);font-weight:500}.v-kill{color:var(--danger);font-weight:500}.v-none{color:var(--muted)}
+.sample{font-size:10.5px;font-weight:600;color:var(--warn);border:1px solid var(--warn);border-radius:99px;padding:0 6px;margin-left:6px;vertical-align:1px}
+.pb{display:inline-flex;gap:3px}
+.pb i{width:16px;height:16px;border-radius:4px;font-style:normal;font-size:10px;display:flex;align-items:center;justify-content:center;background:var(--sunken);color:var(--muted)}
+.pb i.p{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.pb i.u{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
+.agent-state{font-size:12px;font-weight:500;border-radius:99px;padding:1px 8px;white-space:nowrap}
+.s-wait{color:var(--accent);background:var(--accent-soft)}
+.s-idle{color:var(--muted);background:var(--sunken)}
+
+@media (max-width:1100px){.grid{grid-template-columns:1fr}}
+@media (max-width:767px){
+  .side{display:none}
+  header{padding:16px 16px 10px}.scroll{padding:4px 16px 120px}
+  h1{font-size:22px}
+  .when{width:auto}.lr{flex-wrap:wrap}.open{margin-left:0}
+  .tabs{overflow-x:auto}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+<aside class="side">
+  <button class="row"><span class="lead"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></span>Home</button>
+  <button class="row"><span class="lead"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span>Calendar</button>
+  <button class="row"><span class="lead"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg></span>Priorities<span class="n">4</span></button>
+  <button class="row"><span class="lead"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3z"/><path d="M4 17a3 3 0 0 1 3-3h11"/></svg></span>Journal</button>
+
+  <div class="head">Clients</div>
+  <button class="row"><span class="lead"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span>Kash Motors<span class="n">6</span></button>
+
+  <div class="head">Personal projects</div>
+  <button class="row"><span class="lead"><span class="dot" style="background:#8a5cc2"></span></span>Merseyside crime</button>
+  <button class="row"><span class="lead"><span class="dot" style="background:#2f8f7a"></span></span>AdventureWorks ERP</button>
+
+  <div class="head">Spaces</div>
+  <button class="row"><span class="lead"><span class="dot" style="background:#2f5bd8"></span></span>Travinyx<span class="n">9</span></button>
+  <div class="sub">
+    <button class="row on"><span class="lead"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg></span>Sales<span class="newtag">new</span></button>
+    <button class="row"><span class="lead"><span class="sdot"></span></span>Leads</button>
+    <button class="row"><span class="lead"><span class="sdot"></span></span>Outreach</button>
+    <button class="row"><span class="lead"><span class="sdot"></span></span>Content</button>
+    <button class="row"><span class="lead"><span class="sdot"></span></span>Websites</button>
+  </div>
+  <button class="row"><span class="lead"><span class="dot" style="background:#c98219"></span></span>Trading</button>
+  <button class="row"><span class="lead"><span class="dot" style="background:#c8442f"></span></span>75 Hard<span class="n">3</span></button>
+  <button class="row"><span class="lead"><span class="dot" style="background:#4f9a55"></span></span>Career<span class="n">2</span></button>
+
+  <div class="sync"><i></i>Synced at 14:02</div>
+</aside>
+
+<main>
+  <header>
+    <h1>Travinyx sales</h1>
+    <p class="lede">Call block 14:00 to 15:00. 15 leads ready, 3 follow-ups late, <a href="#" data-go="today-wait">4 things waiting on you</a>.</p>
+    <nav class="tabs">
+      <button class="tab on" data-tab="today">Today</button>
+      <button class="tab" data-tab="pipeline">Pipeline<span class="c">130</span></button>
+      <button class="tab" data-tab="markets">Markets<span class="c">14</span></button>
+      <button class="tab" data-tab="agents">Agents<span class="c">4</span></button>
+    </nav>
+  </header>
+
+  <div class="scroll"><div class="wrap">
+
+  <!-- TODAY -->
+  <section class="pane on" id="today">
+    <div class="grid">
+      <div class="col">
+        <section class="card">
+          <h2 class="ct"><b>Calls this block</b><span>5 of 15 <button class="link" style="margin-left:8px">Show all</button></span></h2>
+
+          <div class="lead-row">
+            <button class="lr">
+              <span class="when">14:00<br>until 15:00</span>
+              <span class="who">
+                <span class="nm">Kong Adventure</span>
+                <span class="ds">Activity centre, Keswick. No online booking for climbing, ghyll scrambling or the escape room</span>
+                <span class="chips"><span class="chip warn">Call after TPS check</span><span class="chip no">Email</span><span class="chip no">DM</span></span>
+              </span>
+              <span class="chev"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></span>
+            </button>
+            <div class="open">
+              <p><span class="lbl">Ask for</span>the owner or manager</p>
+              <p><span class="lbl">Say</span>Hi, is that the owner or manager? It's David Oduola, I run Travinyx in Wigan. You're open seven days with climbing, ghyll scrambling and an escape room, but nothing can be booked or paid for on the site.</p>
+              <p style="margin:0"><span class="lbl">Your one question</span><span class="q">Do most bookings come in by phone or by email?</span></p>
+              <div class="outs">
+                <button class="btn">No answer</button><button class="btn">Voicemail</button><button class="btn">Gatekeeper</button>
+                <button class="btn pri">Talked</button><button class="btn">Not interested</button><button class="btn">Call back on...</button>
+              </div>
+              <div class="note">What they said, in their words...</div>
+            </div>
+          </div>
+
+          <div class="lead-row"><button class="lr">
+            <span class="when">14:00 to 15:00</span>
+            <span class="who"><span class="nm">Bathtek North West</span><span class="ds">Bathroom fitter, Ince, Wigan</span>
+            <span class="chips"><span class="chip warn">Call after TPS check</span><span class="chip warn">Email held: name match only</span></span></span>
+            <span class="chev"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></span>
+          </button></div>
+
+          <div class="lead-row"><button class="lr">
+            <span class="when">14:00 to 15:00</span>
+            <span class="who"><span class="nm">C.K. Installations (North West)</span><span class="ds">Loft conversions and renovation, Standish</span>
+            <span class="chips"><span class="chip warn">Call after TPS check</span><span class="chip no">Email</span><span class="chip warn">DM held: name match only</span></span></span>
+            <span class="chev"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></span>
+          </button></div>
+
+          <div class="lead-row"><button class="lr">
+            <span class="when">14:00 to 15:00</span>
+            <span class="who"><span class="nm">Kitchen Emporium</span><span class="ds">Fitted kitchens showroom, Newtown, Wigan</span>
+            <span class="chips"><span class="chip warn">Call after TPS check</span><span class="chip no">Email</span><span class="chip no">DM</span></span></span>
+            <span class="chev"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></span>
+          </button></div>
+
+          <div class="lead-row"><button class="lr">
+            <span class="when">Not now<br><span style="font-size:11.5px">best 17:00 to 18:30</span></span>
+            <span class="who"><span class="nm">Cumbria Landscaping</span><span class="ds">Landscaping, Levens, Kendal. Patios to full makeovers, no enquiry form</span>
+            <span class="chips"><span class="chip warn">Call after TPS check</span><span class="chip warn">Email held: name match only</span></span></span>
+            <span class="chev"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></span>
+          </button></div>
+
+          <p class="more">Leads whose best time is outside this block sit at the bottom with their window.</p>
+        </section>
+      </div>
+
+      <div class="col">
+        <section class="card" id="today-wait">
+          <h2 class="ct"><b>Waiting on you</b></h2>
+          <div class="wait">
+            <h3>Automotive market pilot needs your go</h3>
+            <p>Spec v2 is ready. One research agent run, cost measured on it before anything else.</p>
+            <button class="btn pri">Go</button> <button class="btn">Open the spec</button>
+          </div>
+          <div class="wait warn">
+            <h3>This block's 15 numbers aren't screened yet</h3>
+            <p>Check them against TPS and CTPS before the block. A screened lead turns green.</p>
+            <button class="btn">Mark screened</button>
+          </div>
+          <div class="wait warn">
+            <h3>47 companies marked email OK on a name match only</h3>
+            <p>Hold them for email, DM and voicemail until Companies House confirms them.</p>
+            <button class="btn">Apply the hold</button>
+          </div>
+          <div class="wait warn">
+            <h3>No Irish rules in the compliance brief</h3>
+            <p>No Irish contact until the section is written and checked against the regulator's guidance.</p>
+            <button class="btn">Add it to Priorities</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="ct"><b>Follow-ups due</b><button class="link">All follow-ups</button></h2>
+          <div class="li"><span class="k late">31 days late</span><span class="v">SIZE Creative<small>Agency partner. Touch 2 email, first sent 26 Oct</small></span></div>
+          <div class="li"><span class="k late">31 days late</span><span class="v">Buzz Panda Digital<small>Agency partner. Touch 2 email, first sent 26 Oct</small></span></div>
+          <div class="li"><span class="k late">31 days late</span><span class="v">Fylde Coast Marketing<small>Agency partner. Touch 2 email, first sent 26 Oct</small></span></div>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <!-- PIPELINE -->
+  <section class="pane" id="pipeline">
+    <p class="lede" style="margin:4px 0 14px">Drag a card when a lead moves on. Talking and Proposal are the columns that matter.</p>
+    <div class="board">
+      <div class="colm"><h3>New <span>113</span></h3>
+        <div class="pc"><div class="t">Kong Adventure</div><div class="m">Activity centre, Keswick</div></div>
+        <div class="pc"><div class="t">Bathtek North West</div><div class="m">Bathroom fitter, Wigan</div></div>
+        <div class="pc"><div class="t">AB Driving School</div><div class="m">Driving school, Salford</div></div>
+        <div class="empty">+110 more</div>
+      </div>
+      <div class="colm"><h3>Contacted <span>3</span></h3>
+        <div class="pc"><div class="t">SIZE Creative</div><div class="m">Agency partner, emailed 26 Oct</div></div>
+        <div class="pc"><div class="t">Buzz Panda Digital</div><div class="m">Agency partner, emailed 26 Oct</div></div>
+        <div class="pc"><div class="t">Fylde Coast Marketing</div><div class="m">Agency partner, emailed 26 Oct</div></div>
+      </div>
+      <div class="colm"><h3>Talking <span>0</span></h3><div class="empty">Nobody yet. A "Talked" on a call puts them here.</div></div>
+      <div class="colm"><h3>Proposal <span>0</span></h3><div class="empty">Nothing sent yet.</div></div>
+      <div class="colm"><h3>Won <span>1</span></h3>
+        <div class="pc"><div class="t">Kash Motors</div><div class="m">Client. Opens the Kash page</div></div>
+      </div>
+      <div class="colm"><h3>Lost or parked <span>13</span></h3>
+        <div class="pc dim"><div class="t">12 letting agents</div><div class="m">Market dropped 4 Nov</div></div>
+        <div class="pc dim"><div class="t">MM Spark</div><div class="m">Dead lead since 1 Nov</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- MARKETS -->
+  <section class="pane" id="markets">
+    <section class="card">
+      <h2 class="ct"><b>Which industries to go after</b><span>Filled in by the market research agent. Pass bar: pain, gap, reach, first job, momentum</span></h2>
+      <table>
+        <thead><tr><th>Industry and segment</th><th>UK</th><th>Ireland</th><th>Pass bar UK</th><th>Next</th></tr></thead>
+        <tbody>
+          <tr><td>Automotive aftermarket<span class="sample">SAMPLE</span><small>Segment: 1 to 5 staff tint, PPF and wrap studios, owner decides</small></td>
+            <td class="v-go">Go</td><td class="v-maybe">Maybe</td>
+            <td><span class="pb"><i class="p">1</i><i class="u">2</i><i class="p">3</i><i class="p">4</i><i class="u">5</i></span></td>
+            <td><button class="link">Read the research</button></td></tr>
+          <tr><td>Specialist home improvement<small>Not researched yet</small></td><td class="v-none">Waiting</td><td class="v-none">Waiting</td><td><span class="pb"><i>1</i><i>2</i><i>3</i><i>4</i><i>5</i></span></td><td><small>After the pilot</small></td></tr>
+          <tr><td>Beauty and aesthetics<small>Not researched yet</small></td><td class="v-none">Waiting</td><td class="v-none">Waiting</td><td><span class="pb"><i>1</i><i>2</i><i>3</i><i>4</i><i>5</i></span></td><td><small>After the pilot</small></td></tr>
+          <tr><td>Health clinics<small>Not researched yet</small></td><td class="v-none">Waiting</td><td class="v-none">Waiting</td><td><span class="pb"><i>1</i><i>2</i><i>3</i><i>4</i><i>5</i></span></td><td><small>After the pilot</small></td></tr>
+          <tr><td>Letting agents<small>17 called, 0 bought</small></td><td class="v-kill">Dropped</td><td class="v-kill">Dropped</td><td><small>4 Nov</small></td><td></td></tr>
+        </tbody>
+      </table>
+      <p class="more">The other 10 industries and the analysis offer join the list as they're researched. The automotive row is a sample to show the layout, not real research.</p>
+    </section>
+  </section>
+
+  <!-- AGENTS -->
+  <section class="pane" id="agents">
+    <section class="card">
+      <h2 class="ct"><b>Travinyx agents</b><span>Your trading and personal agents stay on the Agents page</span></h2>
+      <table>
+        <thead><tr><th>Agent</th><th>What it does</th><th>Last ran</th><th>Made</th><th></th></tr></thead>
+        <tbody>
+          <tr><td>Market research<small>travinyx-market-scout</small></td><td>Researches one industry against the four offers, UK and Ireland apart</td><td>Never</td><td>Nothing yet</td><td><span class="agent-state s-wait">Waiting on your go</span></td></tr>
+          <tr><td>Lead finder<small>travinyx-lead-scout</small></td><td>Finds and checks local businesses in one area</td><td>17 Sep</td><td>134 leads with the gate filled</td><td><span class="agent-state s-idle">Idle</span></td></tr>
+          <tr><td>Agency finder<small>travinyx-agency-scout</small></td><td>Finds small agencies for white-label work</td><td>Oct</td><td>49 agencies</td><td><span class="agent-state s-idle">Idle</span></td></tr>
+          <tr><td>Weekly agency run<small>agency-pipeline, Tuesdays</small></td><td>Drafts first touches and follow-ups. Never sends</td><td>Oct</td><td>Batch 1 drafted, nothing sent</td><td><span class="agent-state s-idle">Idle</span></td></tr>
+        </tbody>
+      </table>
+    </section>
+  </section>
+
+  </div></div>
+</main>
+</div>
+<script>
+document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));
+  document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id===t.dataset.tab));
+}));
+document.querySelectorAll('[data-go]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();document.getElementById(a.dataset.go).scrollIntoView({behavior:'smooth'})}));
+</script>
+</body>
+</html>

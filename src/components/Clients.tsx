@@ -188,6 +188,13 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
               </div>
               {isOpen && top.length > 0 && (
                 <div className="ml-[30px] space-y-px border-l border-line pl-0.5">
+                  {/* Travinyx opens to its Sales page first: calls, pipeline, markets and agents. */}
+                  {l.name.toLowerCase() === "travinyx" && (
+                    <div className="flex items-center">
+                      <span className="w-[20px] shrink-0" />
+                      {row("sales", <span className="text-[13px]">Sales</span>, <Icon name="phone" size={14} />)}
+                    </div>
+                  )}
                   {top.map((sec) => {
                     const inner = childrenOf(l, sec.id);
                     const secOpen = sectionsOpen.includes(sec.id);

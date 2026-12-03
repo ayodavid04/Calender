@@ -52,3 +52,4 @@ backups/
 
 # notes script cache (copies of private notes)
 .notes-sync/
+.sales-sync/
