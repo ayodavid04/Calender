@@ -3,9 +3,10 @@
 //   for-chatgpt/2-planner-code.md   every source file (no secrets, no node_modules, no build output)
 //   for-chatgpt/3-planner-data.md   what's in the planner right now, readable (lists, projects, tasks, routines...)
 //   for-chatgpt/4-planner-data.json the same data, raw
+//   for-chatgpt/5-second-brain-brief.md + the v7 mockup HTML files (second brain, Travinyx dashboard), as-is
 // Run: node scripts/export-for-chatgpt.mjs
 // Read-only: it only pulls from the cloud planner, never writes to it. Output folder is gitignored.
-import { readFileSync, writeFileSync, mkdirSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, statSync, copyFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 
 const root = "C:/dev/planner";
@@ -42,6 +43,7 @@ There are four files:
 2. **2-planner-code.md**: the source code of every file, each under its own heading with its path.
 3. **3-planner-data.md**: what is in the planner right now (lists, clients, projects, tasks, routines, settings), written out readably.
 4. **4-planner-data.json**: the same data raw, if you need exact fields.
+5. **5-second-brain-brief.md** with **planner-v7-brain.html** and **planner-v7-travinyx.html**: the second brain and Travinyx dashboard mockups David wants improved, and what he asked for. Each HTML file is self-contained: open it in a browser, edit it, hand back the whole file.
 
 Exported ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC. Secrets (API keys, tokens) have been removed.
 
@@ -134,6 +136,10 @@ for (const lid of [...new Set(loose.map((t) => t.listId ?? ""))]) {
 }
 writeFileSync(`${out}/3-planner-data.md`, scrub(md));
 
-for (const f of ["1-START-HERE.md", "2-planner-code.md", "3-planner-data.md", "4-planner-data.json"])
+// ---------- mockups being worked on (copied as-is so they can be edited and handed back) ----------
+copyFileSync(`${root}/mockups/SECOND-BRAIN-BRIEF.md`, `${out}/5-second-brain-brief.md`);
+for (const m of ["planner-v7-brain.html", "planner-v7-travinyx.html"]) copyFileSync(`${root}/mockups/${m}`, `${out}/${m}`);
+
+for (const f of ["1-START-HERE.md", "2-planner-code.md", "3-planner-data.md", "4-planner-data.json", "5-second-brain-brief.md", "planner-v7-brain.html", "planner-v7-travinyx.html"])
   console.log(`${f}  ${(statSync(`${out}/${f}`).size / 1024).toFixed(0)} KB`);
 console.log(`folder: ${out}`);
