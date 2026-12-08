@@ -4,14 +4,28 @@
 // against TPS/CTPS, and a company matched on name only ("corporate (probable)") is held for email and DMs.
 
 export type Stage = "new" | "contacted" | "talking" | "proposal" | "won" | "lost";
+/** Where a lead can be moved to by hand. The stored ids stay as they were; these are the names David sees. */
 export const STAGES: { id: Stage; title: string }[] = [
-  { id: "new", title: "New" },
-  { id: "contacted", title: "Contacted" },
+  { id: "won", title: "Client" },
+  { id: "proposal", title: "Quote sent" },
   { id: "talking", title: "Talking" },
-  { id: "proposal", title: "Proposal" },
-  { id: "won", title: "Won" },
-  { id: "lost", title: "Lost or parked" },
+  { id: "contacted", title: "Outreach" },
+  { id: "new", title: "Leads" },
+  { id: "lost", title: "Parked" },
 ];
+
+/**
+ * The Sales page's stages, raw to finished read bottom up (8 Dec 2026, David): Clients, Talking, Outreach, Ready, Leads.
+ * One list of leads, filtered by where each one is. Ready isn't stored: it's a new lead whose number is cleared to call.
+ */
+export type View = "clients" | "talking" | "outreach" | "ready" | "leads" | "parked";
+export function viewOf(l: Lead): View {
+  if (l.stage === "won") return "clients";
+  if (l.stage === "talking" || l.stage === "proposal") return "talking";
+  if (l.stage === "contacted") return "outreach";
+  if (l.stage === "lost") return "parked";
+  return callGate(l) === "ok" ? "ready" : "leads";
+}
 
 export interface LeadData {
   kind: "lead" | "agency";

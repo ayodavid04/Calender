@@ -7,6 +7,7 @@ import { useSales } from "@/lib/sales";
 import {
   STAGES,
   callGate,
+  viewOf,
   daysLate,
   followupsDue,
   pickCalls,
@@ -16,11 +17,21 @@ import {
   type Gate,
   type Lead,
   type Stage,
+  type View,
 } from "@/lib/salesCore";
 import { Icon } from "./Icon";
 import { useNow, usePref, useUI } from "./ui";
 
-type Tab = "today" | "pipeline" | "markets" | "agents";
+type Tab = "clients" | "talking" | "outreach" | "ready" | "leads" | "markets" | "today" | "agents";
+
+/** The stages in David's order, finished at the top, raw at the bottom. Every one is the same leads, filtered. */
+const STAGE_TABS: { id: Exclude<View, "parked">; title: string; about: string; empty: string }[] = [
+  { id: "clients", title: "Clients", about: "Won. Their work lives on their client page.", empty: "No clients from the pipeline yet." },
+  { id: "talking", title: "Talking", about: "Had a real conversation, or a quote is out. These are the ones that matter.", empty: 'Nobody yet. Logging "talked" on a call puts them here.' },
+  { id: "outreach", title: "Outreach", about: "Contacted, no conversation yet: called, emailed, follow-ups due.", empty: "Nobody contacted yet." },
+  { id: "ready", title: "Ready", about: "Checked and cleared to call. Start here in a call block.", empty: "Nobody cleared to call. Screen some numbers on TPSCheck first." },
+  { id: "leads", title: "Leads", about: "Found, not ready yet: number not screened, or calls not allowed.", empty: "No raw leads." },
+];
 
 const card = "rounded-[var(--radius-lg)] border border-line bg-surface px-4 py-3.5 md:px-5 md:py-4";
 const cardTitle = "mb-2.5 flex items-center justify-between gap-2 text-[13px] font-medium text-muted";
@@ -44,7 +55,8 @@ export function SalesView({ onMenu }: { onMenu: () => void }) {
   const today = todayYmd(new Date(now));
   const weekday = new Date(now).getDay();
   const sales = useSales();
-  const [tab, setTab] = usePref<Tab>("salesTab", "today");
+  const [savedTab, setTab] = usePref<Tab | "pipeline">("salesTab", "ready");
+  const tab: Tab = savedTab === "pipeline" ? "ready" : savedTab;
   const travinyx = state.lists.find((l) => l.name.toLowerCase() === "travinyx");
 
   // The call block: today's Travinyx block with "call" in its name, the one on now or the next.
@@ -60,7 +72,13 @@ export function SalesView({ onMenu }: { onMenu: () => void }) {
   const picks = useMemo(() => pickCalls(sales.leads, sales.log, today, weekday, block), [sales.leads, sales.log, today, weekday, block]);
   const followups = useMemo(() => followupsDue(sales.board, sales.leads, sales.log, today), [sales.board, sales.leads, sales.log, today]);
   const waitingOn = sales.board?.waiting ?? [];
-  const pipelineCount = sales.leads.length + (state.clients ?? []).filter((c) => c.stage === "client").length;
+  const clients = useMemo(() => (state.clients ?? []).filter((c) => c.stage === "client"), [state.clients]);
+  const views = useMemo(() => {
+    const m: Record<View, Lead[]> = { clients: [], talking: [], outreach: [], ready: [], leads: [], parked: [] };
+    for (const l of sales.leads) m[viewOf(l)].push(l);
+    for (const k of Object.keys(m) as View[]) m[k].sort((a, b) => b.data.score - a.data.score || a.data.name.localeCompare(b.data.name));
+    return m;
+  }, [sales.leads]);
 
   const lede = [
     block ? `Call block ${fmtTime(block.time)} to ${fmtTime(block.end)}.` : "No call block left today.",
@@ -89,23 +107,28 @@ export function SalesView({ onMenu }: { onMenu: () => void }) {
         <nav className="thin-scroll mt-4 flex gap-1 overflow-x-auto border-b border-line" role="tablist">
           {(
             [
-              ["today", "Today", null],
-              ["pipeline", "Pipeline", pipelineCount],
+              ...STAGE_TABS.map((t) => [t.id, t.title, views[t.id].length + (t.id === "clients" ? clients.length : 0)]),
               ["markets", "Markets", sales.board?.markets.length ?? null],
+              null,
+              ["today", "Today", null],
               ["agents", "Agents", sales.board?.agents.length ?? null],
-            ] as [Tab, string, number | null][]
-          ).map(([id, label, n]) => (
-            <button
-              key={id}
-              role="tab"
-              aria-selected={tab === id}
-              onClick={() => setTab(id)}
-              className={`-mb-px shrink-0 border-b-2 px-3 py-2 text-[13.5px] ${tab === id ? "border-accent font-medium text-ink" : "border-transparent text-muted hover:text-ink"}`}
-            >
-              {label}
-              {n != null && <span className="ml-1.5 text-[12px] tabular-nums text-muted">{n}</span>}
-            </button>
-          ))}
+            ] as ([Tab, string, number | null] | null)[]
+          ).map((t, i) =>
+            t === null ? (
+              <span key={`gap${i}`} aria-hidden className="mx-1.5 my-2 w-px shrink-0 bg-line" />
+            ) : (
+              <button
+                key={t[0]}
+                role="tab"
+                aria-selected={tab === t[0]}
+                onClick={() => setTab(t[0])}
+                className={`-mb-px shrink-0 border-b-2 px-3 py-2 text-[13.5px] ${tab === t[0] ? "border-accent font-medium text-ink" : "border-transparent text-muted hover:text-ink"}`}
+              >
+                {t[1]}
+                {t[2] != null && <span className="ml-1.5 text-[12px] tabular-nums text-muted">{t[2]}</span>}
+              </button>
+            ),
+          )}
         </nav>
       </header>
 
@@ -124,7 +147,16 @@ export function SalesView({ onMenu }: { onMenu: () => void }) {
                   </div>
                 </div>
               )}
-              {tab === "pipeline" && <Pipeline leads={sales.leads} clients={(state.clients ?? []).filter((c) => c.stage === "client")} onMove={sales.setStage} onClient={(id) => ui.go(`client:${id}`)} />}
+              {STAGE_TABS.some((t) => t.id === tab) && (
+                <StageView
+                  stage={STAGE_TABS.find((t) => t.id === tab)!}
+                  leads={views[tab as Exclude<View, "parked">]}
+                  parked={tab === "leads" ? views.parked : []}
+                  clients={tab === "clients" ? clients : []}
+                  onMove={sales.setStage}
+                  onClient={(id) => ui.go(`client:${id}`)}
+                />
+              )}
               {tab === "markets" && <Markets board={sales.board} />}
               {tab === "agents" && <Agents board={sales.board} />}
             </>
@@ -355,85 +387,72 @@ function FollowupsCard({ items, today, onLog }: { items: ReturnType<typeof follo
 
 /* ---------- Pipeline ---------- */
 
-function Pipeline({
+function StageView({
+  stage,
   leads,
+  parked,
   clients,
   onMove,
   onClient,
 }: {
+  stage: (typeof STAGE_TABS)[number];
   leads: Lead[];
+  parked: Lead[];
   clients: { id: string; business: string; name: string }[];
   onMove: (id: string, s: Stage) => void;
   onClient: (id: string) => void;
 }) {
-  const [dragging, setDragging] = useState<string | null>(null);
-  const [over, setOver] = useState<Stage | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
-  const [allNew, setAllNew] = useState(false);
-  const by = (s: Stage) => leads.filter((l) => l.stage === s).sort((a, b) => b.data.score - a.data.score || a.data.name.localeCompare(b.data.name));
+  const [all, setAll] = useState(false);
+  const [showParked, setShowParked] = useState(false);
+  const cut = all ? Infinity : 24;
+  const shown = leads.slice(0, cut);
+  const pick = (id: string) => setPicked(picked === id ? null : id);
+  const grid = "grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4";
 
   return (
     <>
-      <p className="mb-3.5 text-[13.5px] text-ink-2">Drag a card when a lead moves on, or tap it to move it. Talking and Proposal are the columns that matter.</p>
-      <div className="thin-scroll grid auto-cols-[minmax(165px,1fr)] grid-flow-col gap-3 overflow-x-auto pb-2">
-        {STAGES.map((s) => {
-          let list = by(s.id);
-          const extra = s.id === "won" ? clients.length : 0;
-          // Lost cards from one dropped market fold into one card.
-          const groups = s.id === "lost" ? groupLost(list) : null;
-          const cut = s.id === "new" && !allNew ? 12 : Infinity;
-          const hidden = Math.max(0, list.length - cut);
-          list = list.slice(0, cut);
-          return (
-            <div
-              key={s.id}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setOver(s.id);
-              }}
-              onDragLeave={() => setOver(null)}
-              onDrop={() => {
-                if (dragging) onMove(dragging, s.id);
-                setDragging(null);
-                setOver(null);
-              }}
-              className={`min-h-[340px] rounded-[var(--radius-lg)] p-2.5 transition-colors ${over === s.id ? "bg-accent-soft" : "bg-sunken"}`}
-            >
-              <h3 className="mx-1 mb-2.5 mt-0.5 flex justify-between text-[13px] font-semibold">
-                {s.title}
-                <span className="font-medium tabular-nums text-muted">{by(s.id).length + extra}</span>
-              </h3>
-              {s.id === "won" &&
-                clients.map((c) => (
-                  <button key={c.id} onClick={() => onClient(c.id)} className="mb-2 block w-full rounded-[var(--radius-md)] border border-line bg-surface px-2.5 py-2 text-left text-[13px] hover:border-accent">
-                    <span className="block font-medium">{c.business || c.name}</span>
-                    <span className="block text-[12px] text-muted">Client. Opens their page</span>
-                  </button>
-                ))}
-              {groups
-                ? groups.map((g) =>
-                    g.many ? (
-                      <div key={g.key} className="mb-2 rounded-[var(--radius-md)] border border-line bg-surface px-2.5 py-2 text-[13px] opacity-70">
-                        <span className="block font-medium">{g.key}</span>
-                        <span className="block text-[12px] text-muted">
-                          {g.leads.length} leads. {g.reason}
-                        </span>
-                      </div>
-                    ) : (
-                      g.leads.map((l) => <LeadCard key={l.id} lead={l} dim picked={picked === l.id} onPick={() => setPicked(picked === l.id ? null : l.id)} onMove={onMove} onDrag={setDragging} />)
-                    ),
-                  )
-                : list.map((l) => <LeadCard key={l.id} lead={l} picked={picked === l.id} onPick={() => setPicked(picked === l.id ? null : l.id)} onMove={onMove} onDrag={setDragging} />)}
-              {by(s.id).length + extra === 0 && <p className="px-1 py-1.5 text-[12.5px] text-muted">{s.id === "talking" ? 'Nobody yet. "Talked" on a call puts them here.' : "Nothing here."}</p>}
-              {hidden > 0 && (
-                <button onClick={() => setAllNew(true)} className="px-1 py-1 text-[12.5px] font-medium text-accent hover:underline">
-                  +{hidden} more
-                </button>
+      <p className="mb-3.5 text-[13.5px] text-ink-2">{stage.about} Tap a lead to move it to another stage.</p>
+      <div className={grid}>
+        {clients.map((c) => (
+          <button key={c.id} onClick={() => onClient(c.id)} className="rounded-[var(--radius-md)] border border-line bg-surface px-3 py-2.5 text-left text-[13px] hover:border-accent">
+            <span className="block font-medium">{c.business || c.name}</span>
+            <span className="block text-[12px] text-muted">Client. Opens their page</span>
+          </button>
+        ))}
+        {shown.map((l) => (
+          <LeadCard key={l.id} lead={l} picked={picked === l.id} onPick={() => pick(l.id)} onMove={onMove} gates={stage.id === "ready" || stage.id === "leads"} />
+        ))}
+      </div>
+      {leads.length + clients.length === 0 && <p className="px-1 py-1.5 text-[13px] text-muted">{stage.empty}</p>}
+      {leads.length > cut && (
+        <button onClick={() => setAll(true)} className="mt-2 px-1 py-1 text-[12.5px] font-medium text-accent hover:underline">
+          +{leads.length - cut} more
+        </button>
+      )}
+      {parked.length > 0 && (
+        <div className="mt-6">
+          <button onClick={() => setShowParked(!showParked)} className="text-[12.5px] font-medium text-muted hover:text-ink">
+            {showParked ? "Hide" : "Show"} {parked.length} parked (not a fit, dropped market or said no)
+          </button>
+          {showParked && (
+            <div className={`${grid} mt-2`}>
+              {groupLost(parked).map((g) =>
+                g.many ? (
+                  <div key={g.key} className="rounded-[var(--radius-md)] border border-line bg-surface px-3 py-2.5 text-[13px] opacity-70">
+                    <span className="block font-medium">{g.key}</span>
+                    <span className="block text-[12px] text-muted">
+                      {g.leads.length} leads. {g.reason}
+                    </span>
+                  </div>
+                ) : (
+                  g.leads.map((l) => <LeadCard key={l.id} lead={l} dim picked={picked === l.id} onPick={() => pick(l.id)} onMove={onMove} />)
+                ),
               )}
             </div>
-          );
-        })}
-      </div>
+          )}
+        </div>
+      )}
     </>
   );
 }
@@ -447,17 +466,15 @@ function groupLost(leads: Lead[]) {
   return [...map.entries()].map(([key, ls]) => ({ key, leads: ls, many: ls.length > 3, reason: ls[0].data.lost_reason ?? "" }));
 }
 
-function LeadCard({ lead, dim, picked, onPick, onMove, onDrag }: { lead: Lead; dim?: boolean; picked: boolean; onPick: () => void; onMove: (id: string, s: Stage) => void; onDrag: (id: string | null) => void }) {
+function LeadCard({ lead, dim, picked, onPick, onMove, gates }: { lead: Lead; dim?: boolean; picked: boolean; onPick: () => void; onMove: (id: string, s: Stage) => void; gates?: boolean }) {
   return (
-    <div
-      draggable
-      onDragStart={() => onDrag(lead.id)}
-      onDragEnd={() => onDrag(null)}
-      className={`mb-2 rounded-[var(--radius-md)] border bg-surface text-[13px] ${picked ? "border-accent" : "border-line"} ${dim ? "opacity-70" : ""}`}
-    >
-      <button onClick={onPick} className="block w-full px-2.5 py-2 text-left">
+    <div className={`self-start rounded-[var(--radius-md)] border bg-surface text-[13px] ${picked ? "border-accent" : "border-line"} ${dim ? "opacity-70" : ""}`}>
+      <button onClick={onPick} className="block w-full px-3 py-2.5 text-left">
         <span className="block font-medium">{lead.data.name}</span>
         <span className="block text-[12px] text-muted">{(lead.stage === "lost" && lead.data.lost_reason) || [lead.data.sub || lead.data.group, lead.data.area.split(",")[0]].filter(Boolean).join(", ")}</span>
+        {lead.stage === "proposal" && <span className="mt-1 block text-[12px] font-medium text-accent">Quote sent</span>}
+        {gates && lead.data.phone && <span className="mt-1 block text-[12px] tabular-nums text-ink-2">{lead.data.phone}</span>}
+        {gates && <Gates lead={lead} />}
       </button>
       {picked && (
         <div className="flex flex-wrap gap-1 border-t border-line px-2 py-2">

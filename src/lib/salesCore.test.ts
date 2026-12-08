@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { callGate, fitsBlock, followupsDue, parseWindow, pickCalls, stageAfter, tpsState, writtenGate, type Board, type Lead, type LeadData, type LogEntry } from "./salesCore";
+import { callGate, fitsBlock, followupsDue, parseWindow, pickCalls, stageAfter, tpsState, viewOf, writtenGate, type Board, type Lead, type LeadData, type LogEntry } from "./salesCore";
 
 const data = (over: Partial<LeadData> = {}): LeadData => ({
   kind: "lead",
@@ -108,5 +108,19 @@ describe("follow-ups", () => {
     expect(stageAfter("new", "talked")).toBe("talking");
     expect(stageAfter("proposal", "no answer")).toBe("proposal");
     expect(stageAfter("won", "not interested")).toBe("won");
+  });
+});
+
+describe("viewOf: one list of leads, filtered into David's stages", () => {
+  it("puts each lead in one stage, raw to finished", () => {
+    const cleared = { call_ok: "YES after TPS/CTPS screen", phone: "0161 000 0000", tps_ctps_result: "TPS/CTPS clear per David (TPSCheck 2026-12-08)" };
+    expect(viewOf(lead("a", cleared))).toBe("ready");
+    expect(viewOf(lead("b", { call_ok: "YES after TPS/CTPS screen", phone: "0161 000 0000", tps_ctps_result: "" }))).toBe("leads");
+    expect(viewOf(lead("c", { ...cleared, tps_ctps_result: "TPS/CTPS REGISTERED per David - DO NOT CALL" }))).toBe("leads");
+    expect(viewOf(lead("d", cleared, { stage: "contacted" }))).toBe("outreach");
+    expect(viewOf(lead("e", {}, { stage: "talking" }))).toBe("talking");
+    expect(viewOf(lead("f", {}, { stage: "proposal" }))).toBe("talking");
+    expect(viewOf(lead("g", {}, { stage: "won" }))).toBe("clients");
+    expect(viewOf(lead("h", cleared, { stage: "lost" }))).toBe("parked");
   });
 });
