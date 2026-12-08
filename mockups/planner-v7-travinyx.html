@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Travinyx (mockup)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a control room for one business, calm and exact.
+   IDEA: Travinyx as a nervous system: tap a cell and you go inside it, down to the business you call next.
+   PICTURE: the network for where you are, with signals running out towards what's live.
+   COLOUR and TYPE: planner Midnight, blue for live, amber parked, red dropped, grey not looked at. Geist.
+   LAYOUT: a trail at the top, the network on the left, the same level as a plain list on the right. */
+:root{--bg:#07090c;--surface:#12161c;--sunken:#1a2028;--line:#252c35;--ink:#e8edf3;--ink2:#c0c8d2;--muted:#8b95a1;--live:#6ea8ff;--go:#5cc08d;--park:#e5a93b;--drop:#f06b6b;--wait:#5b6470}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.5 Geist,system-ui,sans-serif;overflow:hidden}
+#c{position:fixed;inset:0;width:100%;height:100%}
+.top{position:fixed;top:0;left:0;right:0;display:flex;gap:12px;align-items:center;padding:14px 18px;pointer-events:none;flex-wrap:wrap}
+.top>*{pointer-events:auto}
+.back{color:var(--muted);text-decoration:none;font-size:13px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:rgba(18,22,28,.8)}
+.trail{display:flex;align-items:center;gap:4px;font-size:15px;flex-wrap:wrap}
+.trail button{background:none;border:0;color:var(--muted);font:inherit;padding:4px 6px;border-radius:6px;cursor:pointer}
+.trail button:hover{color:var(--ink);background:var(--sunken)}
+.trail button.on{color:var(--ink);font-weight:600;font-size:20px}
+.trail span{color:var(--line)}
+.panel{position:fixed;right:18px;top:70px;bottom:18px;width:380px;background:rgba(18,22,28,.92);border:1px solid var(--line);border-radius:14px;padding:18px;overflow:auto;backdrop-filter:blur(6px)}
+.panel h3{font-size:12px;font-weight:500;color:var(--muted);margin:16px 0 8px}
+.panel h3:first-child{margin-top:0}
+.panel h2{font-size:22px;font-weight:600;margin:0 0 6px;line-height:1.15}
+.panel p{color:var(--ink2);font-size:13.5px;margin:6px 0 10px}
+.row{display:flex;align-items:center;gap:10px;padding:8px 9px;border-radius:9px;cursor:pointer}
+.row:hover{background:var(--sunken)}
+.row .dot{width:9px;height:9px;border-radius:50%;flex:none}
+.row .name{font-size:13.5px}
+.row .sub{display:block;font-size:12px;color:var(--muted)}
+.row .end{margin-left:auto;font-size:12px;color:var(--muted);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.track{display:flex;gap:3px;margin-top:5px}
+.track i{width:14px;height:4px;border-radius:2px;background:var(--line)}
+.firm{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
+.firm:hover{border-color:var(--live)}
+.firm b{font-weight:500}
+.firm .ph{font-variant-numeric:tabular-nums;color:var(--ink2);font-size:13px}
+.chip{display:inline-block;font-size:11.5px;border-radius:999px;padding:1px 8px;border:1px solid}
+.ok{color:var(--go);border-color:color-mix(in srgb,var(--go) 40%,transparent)}
+.no{color:var(--drop);border-color:color-mix(in srgb,var(--drop) 40%,transparent)}
+.hold{color:var(--park);border-color:color-mix(in srgb,var(--park) 40%,transparent)}
+.btn{background:var(--live);color:#0b0d10;border:0;border-radius:8px;padding:7px 12px;font:inherit;font-weight:600;font-size:13px;cursor:pointer}
+.quote{background:var(--sunken);border-radius:10px;padding:10px 12px;font-size:13px;color:var(--ink2)}
+.note{position:fixed;left:18px;bottom:14px;font-size:12px;color:var(--muted)}
+@media(max-width:760px){.panel{top:auto;left:10px;right:10px;width:auto;height:46%}.trail button.on{font-size:16px}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="top"><a class="back" href="#">Planner</a><nav class="trail" id="trail"></nav></div>
+<aside class="panel" id="panel"></aside>
+<div class="note">Mockup. Real markets, firms and counts from your files on 8 Dec. Tap any cell to go inside it.</div>
+<script>
+{
+const COL={live:"#6ea8ff",go:"#5cc08d",park:"#e5a93b",drop:"#f06b6b",wait:"#5b6470",client:"#22d3ee",core:"#9db8ff"};
+const STAGES=["Research","Screened","Shortlisted","Leads found","Checked","Ready to call","Contacted","Talking","Client"];
+const GROUPS=[
+  {id:"calls",title:"At calls",color:COL.go,say:"Shortlisted and being tested with real operators."},
+  {id:"short",title:"Dropped at the shortlist",color:COL.drop,say:"Made the shortlist, then dropped."},
+  {id:"park",title:"Screened, parked",color:COL.park,say:"Desk screen done. No first sale passed the cost test."},
+  {id:"dropped",title:"Dropped after calls",color:COL.drop,say:"Tested on the phone and it didn't sell."},
+  {id:"wait",title:"Not looked at yet",color:COL.wait,say:"In the universe list, not researched."}
+];
+const f=(name,town,phone,at,extra={})=>({id:name.toLowerCase().replace(/[^a-z0-9]+/g,"-"),name,town,phone,at,...extra});
+const MK=[
+ {id:"h2",name:"H2 Job software",group:"calls",reach:5,seg:"Field service, maintenance, fire and security firms, 5 to 50 staff, on Joblogic or BigChange.",test:"Anything typed twice between their job software, quotes and accounts. Price question: £1,000 to £3,000.",
+  firms:[f("AES Maintenance","High Wycombe","01494 511550",5,{sw:"Joblogic"}),f("WDC Service Solutions","Sutton Coldfield","0121 285 3222",5,{sw:"Joblogic"}),f("DP Doors and Shutters","Sheffield","0114 288 9464",5,{sw:"BigChange"}),f("Technicool","Surrey","020 8668 6108",5,{sw:"Joblogic"}),f("Faelsafe","Leeds","0333 666 9995",5,{sw:"BigChange",fire:1}),f("Oakland Air Control","Worcester","0800 542 2580",5,{sw:"Joblogic"}),f("Koolmax Group","Bolton","01204 324433",5,{sw:"Joblogic"}),
+   f("Temp Air Solutions","Nuneaton","024 7635 2300",4,{why:"On the TPS/CTPS register. Don't call."}),
+   f("HLA Services","Boldon","",3,{why:"Removed: 112 staff"}),f("EFT Systems","Southport","",3,{why:"Removed: 101 staff"}),f("Jet Aire","Darlington","",3,{why:"Removed: owned by Adler and Allan"}),f("Guardian Environmental","Richmond","",3,{why:"Held: two different firms mixed up"}),f("Rilmac","","",3,{why:"Removed: about 249 staff"}),f("Lorne Stewart","","",3,{why:"Removed: large PLC"}),f("FME Services","","",3,{why:"Held: no confirmed phone"})]},
+ {id:"h1",name:"H1 Detailing and tint",group:"calls",reach:5,seg:"Owner-run detailing, tint and paint protection studios, 1 to 5 staff, North West.",test:"Enquiries, booking, deposits and follow-ups. Price question: £500 to £1,200.",
+  firms:[f("Spotless Detailing","Trafford Park","07794 340557",5),f("AP Car Detailing","Greater Manchester","07999 988511",5),f("HB Valeting","Leyland","07395 550791",5,{also:"07566 767947"}),f("DMG Detailing","Manchester","07760 828523",5,{ask:1}),f("Northwest Valets","Bolton","07796 366566",5,{ask:1}),
+   f("SRN Autos","Ashton-under-Lyne","07934 021038",4,{why:"On the TPS register. Don't call."}),f("Shine On Automotive","Wigan","01942 825707",4,{why:"On the TPS/CTPS register. Don't call."}),
+   f("Grand Valet","Manchester","",3,{why:"Held: no sign of trading since 2023"}),f("Deep Clean Detailing","","",3,{why:"Held: website gone"}),f("IB Mobile Valet","Bolton","",3,{why:"Held: can't confirm the number"}),f("9 off-segment","","",3,{why:"Removed: dealers, mechanics, body shops"})]},
+ {id:"h3",name:"Small social housing",group:"short",reach:2,verdict:"Dropped 5 Dec: slow board sale, tenant health data, mostly a new build."},
+ {id:"pm",name:"Property management",group:"park",reach:1,verdict:"Maybe, carried by one segment."},
+ {id:"ph",name:"Plant and equipment hire",group:"park",reach:1,verdict:"Not enough evidence, leaning maybe."},
+ {id:"tr",name:"Training providers",group:"park",reach:1,verdict:"Not enough evidence they pay for custom work."},
+ {id:"ca",name:"Care providers",group:"park",reach:1,verdict:"Couldn't find who holds the budget."},
+ {id:"mf",name:"Small manufacturers",group:"park",reach:1,verdict:"Order keying didn't hold up on the sources."},
+ {id:"rc",name:"Recruitment agencies",group:"park",reach:1,verdict:"Parked: Vincere and Lists already send reminders."},
+ {id:"co",name:"Couriers",group:"park",reach:1,verdict:"Parked: one live brief, £100 budget."},
+ {id:"ac",name:"Accountancy",group:"park",reach:1,verdict:"Tools already chase clients for records."},
+ {id:"la",name:"Letting agents",group:"dropped",reach:7,verdict:"17 called, 10 had a system, 0 bought (4 Nov)."},
+ {id:"fd",name:"Fire doors and compliance",group:"dropped",reach:2,verdict:"Cheap tools already exist (4 Nov)."},
+ ...["Haulage and removals","Garages and MOT","Beauty and aesthetics","Health clinics","Cleaning","Food and events","Education and childcare","Home improvement","Makers and e-commerce","Professional services"].map((n,i)=>({id:"w"+i,name:n,group:"wait",reach:0,verdict:"Not researched yet."}))
+];
+const KASH=["Website","Office","Online booking","Card payments","Emails","Google and SEO","Marketing","Paperwork","Shop (later)"];
+const DEMOS=["Kash Motors","Lowlight (tint)","Sorrel (brows)","Maintain (repairs)"];
+const POSTS=["Monday post","Wednesday post","Friday post","Kash content"];
+const mk=id=>MK.find(m=>m.id===id);
+const ready=MK.reduce((s,m)=>s+(m.firms||[]).filter(x=>x.at===5).length,0);
+
+/* ---------- layouts: each level is a set of cells and wires ---------- */
+let path=[];
+function layout(){
+  const C=[],W=[];const add=(id,label,x,y,r,color,go,o={})=>{C.push({id,label,x,y,r,color,go,...o});return id};
+  const wire=(a,b,live)=>W.push([a,b,live]);
+  const [p0,p1,p2,p3]=path;
+  if(!p0){
+    add("trav","Travinyx",0,0,26,COL.core,[],{big:1});
+    const br=[["markets","Markets",-260,-120,COL.live],["clients","Clients",250,-130,COL.client],["content","Content",-230,190,"#a78bfa"],["websites","Websites",240,180,"#f472b6"]];
+    br.forEach(([id,l,x,y,c])=>{add(id,l,x,y,16,c,[id],{big:1});wire("trav",id,id==="markets"||id==="clients")});
+    MK.forEach((m,i)=>{const a=i/MK.length*6.283;const g=GROUPS.find(g=>g.id===m.group);add("m-"+m.id,"",-260+Math.cos(a)*95,-120+Math.sin(a)*75,m.group==="calls"?6:3.2,g.color,["markets",m.id],{tip:m.name});wire("markets","m-"+m.id,m.group==="calls")});
+    KASH.forEach((k,i)=>{const a=i/KASH.length*6.283;add("k"+i,"",250+Math.cos(a)*80,-130+Math.sin(a)*65,3.5,COL.client,["clients"],{tip:k});wire("clients","k"+i)});
+    POSTS.forEach((k,i)=>{const a=i/4*6.283+.4;add("p"+i,"",-230+Math.cos(a)*70,190+Math.sin(a)*55,3.5,"#a78bfa",["content"],{tip:k});wire("content","p"+i)});
+    DEMOS.forEach((k,i)=>{const a=i/4*6.283+.8;add("d"+i,"",240+Math.cos(a)*70,180+Math.sin(a)*55,3.5,"#f472b6",["websites"],{tip:k});wire("websites","d"+i)});
+  } else if(p0==="markets"&&!p1){
+    add("mk","Markets",0,0,20,COL.live,["markets"],{big:1});
+    const radius={calls:125,short:175,park:255,dropped:345,wait:410};
+    GROUPS.forEach((g,gi)=>{const ms=MK.filter(m=>m.group===g.id);ms.forEach((m,i)=>{
+      const span=g.id==="calls"?2.1:g.id==="short"||g.id==="dropped"?.9:Math.PI*1.7;const start=g.id==="calls"?-2.6:g.id==="short"?.4:g.id==="dropped"?2:-.3;
+      const a=ms.length>1?start+i/(ms.length-1)*span:start;
+      add(m.id,m.name,Math.cos(a)*radius[g.id]*1.25,Math.sin(a)*radius[g.id]*.85,g.id==="calls"?15:g.id==="wait"?5:9,g.color,["markets",m.id],{big:g.id==="calls",dim:g.id==="wait"});
+      wire("mk",m.id,g.id==="calls");})});
+  } else if(p0==="markets"){
+    const m=mk(p1);const n=STAGES.length;
+    STAGES.forEach((s,i)=>{const t=(i-(n-1)/2)/((n-1)/2);const cnt=countAt(m,i);
+      const on=i<=m.reach;add("s"+i,s+(m.firms&&i>=3?"  "+cnt:""),t*430,70*t*t-60,on?8+Math.sqrt(cnt||1)*2.6:6,on?(i===5?COL.go:COL.live):COL.wait,["markets",p1,"s"+i],{big:1,hollow:!on,dim:p2&&p2!=="s"+i});
+      if(i)wire("s"+(i-1),"s"+i,i<=m.reach);});
+    (m.firms||[]).forEach((x,j)=>{const st=C.find(c=>c.id==="s"+x.at);const same=m.firms.filter(y=>y.at===x.at);const k=same.indexOf(x);
+      const open=p2==="s"+x.at;const a=open?k/same.length*6.283-1.3:Math.PI/2+(k-(same.length-1)/2)*.42;const rr=open?150:x.at===3?95:75;
+      const col=x.at===5?COL.go:x.why&&/Removed/.test(x.why)?COL.drop:x.why?COL.park:COL.live;
+      add("f-"+x.id,p2==="s"+x.at||p3===x.id?x.name:"",st.x+Math.cos(a)*rr*1.3,st.y+Math.sin(a)*rr,open?8:x.at===5?6:4.5,col,["markets",p1,"s"+x.at,x.id],{dim:(p2&&p2!=="s"+x.at)||(p3&&p3!==x.id),hl:p3===x.id});
+      wire("s"+x.at,"f-"+x.id,x.at===5);});
+  } else if(p0==="clients"){
+    add("kash","Kash Motors",0,0,22,COL.client,["clients"],{big:1});
+    KASH.forEach((k,i)=>{const a=i/KASH.length*6.283-1.57;add("k"+i,k,Math.cos(a)*250,Math.sin(a)*170,9,i<6?COL.client:COL.wait,["clients"],{big:1,dim:i>=8});wire("kash","k"+i,i<6)});
+  } else {
+    const list=p0==="content"?POSTS:DEMOS;const c=p0==="content"?"#a78bfa":"#f472b6";
+    add("hub",p0==="content"?"Content":"Websites",0,0,20,c,[p0],{big:1});
+    list.forEach((k,i)=>{const a=i/list.length*6.283-1.2;add("x"+i,k,Math.cos(a)*230,Math.sin(a)*150,10,c,[p0],{big:1});wire("hub","x"+i,1)});
+  }
+  return {C,W};
+}
+const countAt=(m,i)=>(m.firms||[]).filter(x=>x.at>=i).length;
+
+/* ---------- drawing: cells ease to their new places, signals run down live wires ---------- */
+const cv=document.getElementById("c"),X=cv.getContext("2d");let VW=0,VH=0;
+function size(){const d=devicePixelRatio||1;VW=cv.clientWidth;VH=cv.clientHeight;cv.width=VW*d;cv.height=VH*d;X.setTransform(d,0,0,d,0,0)}
+new ResizeObserver(size).observe(cv);size();
+let cur={C:[],W:[]};const pos={};let last=0;
+let span={w:1050,h:620};
+const scale=()=>Math.min(1.7,(VW>1000?VW-440:VW)/span.w,(VW>760?VH-120:VH*.5)/span.h);
+const toS=(x,y)=>[(VW>1000?(VW-420)/2:VW/2)+x*scale(),(VW>760?VH/2+20:VH*.28)+y*scale()];
+let seed=3;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const dust=Array.from({length:2600},()=>({x:(rnd()-.5)*2.4,y:(rnd()-.5)*1.6,p:rnd()*6.3,s:rnd()*1.5+.4,c:["#6ea8ff","#5cc08d","#22d3ee","#a78bfa","#e5a93b"][Math.floor(rnd()*5)]}));
+function go(p){path=p;cur=layout();let a=1e9,b=-1e9,c=1e9,d=-1e9;cur.C.forEach(n=>{a=Math.min(a,n.x);b=Math.max(b,n.x);c=Math.min(c,n.y);d=Math.max(d,n.y)});
+  span={w:Math.max(520,2*Math.max(-a,b)+260),h:Math.max(360,2*Math.max(-c,d)+170)};cur.C.forEach(c=>{if(!pos[c.id]){const par=cur.C[0];pos[c.id]={x:par?par.x*.5:0,y:par?par.y*.5:0,a:0}}});render();}
+function frame(t){
+  const ease=1-Math.exp(-Math.min(200,t-last||16)/110);last=t;
+  X.clearRect(0,0,VW,VH);
+  dust.forEach(d=>{const near=Math.hypot(d.x,d.y*1.4);X.globalAlpha=(.22+.4*Math.sin(t/1200+d.p)**2)*(1.15-near*.55);X.fillStyle=d.c;const[x,y]=toS(d.x*520,d.y*360);X.fillRect(x,y,d.s,d.s)});
+  const live=new Set(cur.C.map(c=>c.id));
+  for(const id in pos){if(!live.has(id)){pos[id].a-=ease;if(pos[id].a<=0)delete pos[id]}}
+  cur.C.forEach(c=>{const p=pos[c.id];p.x+=(c.x-p.x)*ease;p.y+=(c.y-p.y)*ease;p.a=Math.min(1,p.a+ease*.6)});
+  const by={};cur.C.forEach(c=>by[c.id]=c);
+  cur.W.forEach(([a,b,on],i)=>{const A=pos[a],B=pos[b];if(!A||!B)return;const[ax,ay]=toS(A.x,A.y),[bx,by2]=toS(B.x,B.y);
+    const dim=by[a].dim||by[b].dim;X.globalAlpha=Math.min(A.a,B.a)*(dim?.06:on?.55:.18);X.strokeStyle=on?by[b].color:"#8b95a1";X.lineWidth=on?1.4:1;
+    const mx=(ax+bx)/2+(by2-ay)*.08,my=(ay+by2)/2-(bx-ax)*.08;X.beginPath();X.moveTo(ax,ay);X.quadraticCurveTo(mx,my,bx,by2);X.stroke();
+    if(on&&!dim){const s=((t/1600+i*.37)%1);const u=1-s;const px=u*u*ax+2*u*s*mx+s*s*bx,py=u*u*ay+2*u*s*my+s*s*by2;X.globalAlpha=.9*Math.sin(s*3.14);X.fillStyle="#fff";X.beginPath();X.arc(px,py,1.8,0,7);X.fill()}});
+  cur.C.forEach(c=>{const p=pos[c.id];const[x,y]=toS(p.x,p.y);const r=c.r*Math.max(.75,scale())*(hov===c?1.18:1);
+    X.globalAlpha=p.a*(c.dim?.18:1);X.fillStyle=c.color;X.strokeStyle=c.color;
+    if(!c.dim&&!c.hollow){X.shadowColor=c.color;X.shadowBlur=c.big?26:12}
+    X.beginPath();X.arc(x,y,r,0,7);if(c.hollow){X.lineWidth=1.5;X.stroke()}else X.fill();X.shadowBlur=0;
+    if(c.hl){X.lineWidth=2;X.strokeStyle="#fff";X.beginPath();X.arc(x,y,r+5,0,7);X.stroke()}
+    const label=c.label||(hov===c?c.tip:"");
+    if(label){X.font=`${c.big?600:500} ${c.r>=20?15:12.5}px Geist,system-ui,sans-serif`;X.fillStyle=c.r>=20?"#fff":"#c0c8d2";X.textAlign="center";X.fillText(label,x,y+r+16)}});
+  X.globalAlpha=1;requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+let hov=null;
+const hit=(mx,my)=>{let b=null,bd=1e9;cur.C.forEach(c=>{const p=pos[c.id];if(!p)return;const[x,y]=toS(p.x,p.y);const d=Math.hypot(mx-x,my-y);if(d<Math.max(12,c.r*scale()+6)&&d<bd){bd=d;b=c}});return b};
+cv.addEventListener("pointermove",e=>{hov=hit(e.clientX,e.clientY);cv.style.cursor=hov?"pointer":"default"});
+cv.addEventListener("click",e=>{const c=hit(e.clientX,e.clientY);if(c&&c.go)go(c.go)});
+
+/* ---------- the trail and the plain-list panel ---------- */
+const T=document.getElementById("trail"),P=document.getElementById("panel");
+const esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+function render(){
+  const [p0,p1,p2,p3]=path;const steps=[["Travinyx",[]]];
+  if(p0)steps.push([p0[0].toUpperCase()+p0.slice(1),[p0]]);
+  if(p0==="markets"&&p1)steps.push([mk(p1).name,["markets",p1]]);
+  if(p2)steps.push([STAGES[+p2.slice(1)],["markets",p1,p2]]);
+  if(p3){const x=mk(p1).firms.find(y=>y.id===p3);steps.push([x.name,path])}
+  T.innerHTML=steps.map((s,i)=>`${i?"<span>›</span>":""}<button class="${i===steps.length-1?"on":""}" data-i="${i}">${esc(s[0])}</button>`).join("");
+  T.querySelectorAll("button").forEach(b=>b.onclick=()=>go(steps[+b.dataset.i][1]));
+  P.innerHTML=panelHtml();P.scrollTop=0;
+  P.querySelectorAll("[data-go]").forEach(el=>el.onclick=()=>go(JSON.parse(el.dataset.go)));
+}
+const G=p=>`data-go='${JSON.stringify(p)}'`;
+const track=reach=>`<span class="track">${STAGES.map((_,i)=>`<i style="${i<=reach?`background:${i===5?COL.go:i>5?COL.go:COL.live}`:""}"></i>`).join("")}</span>`;
+function panelHtml(){
+  const [p0,p1,p2,p3]=path;
+  if(!p0)return `<h3>Travinyx</h3><h2>Two markets at calls, ${ready} businesses ready</h2>
+   <p>H1 and H2 are being tested with real owners. Kash Motors is your one client. Tap a cell, or a row below, to go inside it.</p>
+   <div class="row" ${G(["markets"])}><span class="dot" style="background:${COL.live}"></span><span class="name">Markets<span class="sub">${MK.length} industries: 2 at calls, ${MK.filter(m=>m.group==="park").length} parked, ${MK.filter(m=>m.group==="wait").length} not looked at</span></span><span class="end">›</span></div>
+   <div class="row" ${G(["clients"])}><span class="dot" style="background:${COL.client}"></span><span class="name">Clients<span class="sub">Kash Motors: site, office and booking live</span></span><span class="end">›</span></div>
+   <div class="row" ${G(["content"])}><span class="dot" style="background:#a78bfa"></span><span class="name">Content<span class="sub">Monday, Wednesday and Friday posts</span></span><span class="end">›</span></div>
+   <div class="row" ${G(["websites"])}><span class="dot" style="background:#f472b6"></span><span class="name">Websites<span class="sub">Four demos live on travinyx.com</span></span><span class="end">›</span></div>
+   <h3>Next thing to do</h3><div class="row" ${G(["markets","h2","s5"])}><span class="dot" style="background:${COL.go}"></span><span class="name">Call the 7 ready H2 firms<span class="sub">Cleared on TPSCheck 8 Dec, good until 5 Jan</span></span><span class="end">›</span></div>`;
+  if(p0==="markets"&&!p1)return `<h3>Markets</h3><h2>Every industry, and how far it got</h2>
+   <p>Each bar runs Research, Screened, Shortlisted, Leads, Checked, Ready, Contacted, Talking, Client.</p>`+
+   GROUPS.map(g=>{const ms=MK.filter(m=>m.group===g.id);return `<h3>${g.title} · ${ms.length}</h3>`+ms.map(m=>`<div class="row" ${G(["markets",m.id])}><span class="dot" style="background:${g.color}"></span><span class="name">${esc(m.name)}<span class="sub">${esc(m.verdict||m.seg)}</span>${g.id==="wait"?"":track(m.reach)}</span><span class="end">›</span></div>`).join("")}).join("");
+  if(p0==="markets"&&!p2){const m=mk(p1);
+    if(!m.firms)return `<h3>Market</h3><h2>${esc(m.name)}</h2>${track(m.reach)}<p>${esc(m.verdict)}</p><p>No businesses found for it yet. When a market reaches "Leads found", its businesses appear as cells round each stage.</p>`;
+    return `<h3>Market · at calls</h3><h2>${esc(m.name)}</h2><p>${esc(m.seg)}</p><div class="quote">${esc(m.test)}</div><h3>Stages</h3>`+
+    STAGES.map((s,i)=>{const n=i>=3?countAt(m,i):null;return `<div class="row" ${G(["markets",p1,"s"+i])}><span class="dot" style="background:${i<=m.reach?(i===5?COL.go:COL.live):COL.wait}"></span><span class="name">${s}</span><span class="end">${n===null?(i<=m.reach?"done":""):n}</span></div>`}).join("");}
+  if(p0==="markets"&&!p3){const m=mk(p1);const i=+p2.slice(1);const fs=(m.firms||[]).filter(x=>x.at===i);
+    const about={3:"Found, then dropped or held before checking. Kept here with the reason, never deleted.",4:"Checked and screened, but the number is on the do-not-call register.",5:"Checked and cleared on TPSCheck. Call these. No selling: it's a discovery call."}[i]||(i<=m.reach?"Done. The research notes from this stage would open here, with the files behind them.":"Nobody at this stage yet.");
+    return `<h3>${esc(m.name)}</h3><h2>${STAGES[i]}</h2><p>${about}</p>`+fs.map(x=>`<div class="firm" ${G(["markets",p1,p2,x.id])}><b>${esc(x.name)}</b> <span class="sub" style="color:var(--muted);font-size:12px">${esc(x.town)}</span><br>${x.phone?`<span class="ph">${esc(x.phone)}</span> `:""}${i===5?`<span class="chip ok">Call OK</span>`:x.why?`<span class="chip ${/Removed/.test(x.why)?"no":"hold"}">${esc(x.why)}</span>`:""}</div>`).join("");}
+  if(p0==="markets"){const m=mk(p1);const x=m.firms.find(y=>y.id===p3);
+    return `<h3>${esc(m.name)} · ${STAGES[x.at]}</h3><h2>${esc(x.name)}</h2><p>${esc(x.town)}${x.sw?" · on "+x.sw:""}</p>
+     ${x.phone?`<p><span class="ph" style="font-size:16px">${esc(x.phone)}</span> ${x.also?`<br><span class="ph">or ${esc(x.also)}</span>`:""}</p>`:""}
+     ${x.why?`<p><span class="chip ${/Removed/.test(x.why)?"no":"hold"}">${esc(x.why)}</span></p>`:`<span class="chip ok">Cleared 8 Dec</span>`}
+     ${x.at===5?`<h3>Opener</h3><div class="quote">Hi, it's David, from Travinyx in Wigan. I'm not selling anything on this call. ${m.id==="h2"?(x.fire?"Where do your certificate and subcontractor expiry dates live?":`I saw you on ${x.sw}'s customer page. Is there anything you still end up typing in twice?`):"I saw [one thing] on your page. When someone wants to book, how does that go at the minute?"}</div>
+     ${x.ask?`<p>Ask early if they're still trading.</p>`:""}
+     <h3>Log the call</h3><p style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn">Talked</button><button class="btn" style="background:var(--sunken);color:var(--ink)">No answer</button><button class="btn" style="background:var(--sunken);color:var(--ink)">Call back</button></p>
+     <p>Talked moves them to Talking. No answer moves them to Contacted.</p>`:""}`;}
+  if(p0==="clients")return `<h3>Clients</h3><h2>Kash Motors</h2><p>Nestor. Website, office and online booking live on kashmotors.ie.</p><h3>What you've built for him</h3>`+KASH.map((k,i)=>`<div class="row"><span class="dot" style="background:${i<6?COL.client:COL.wait}"></span><span class="name">${k}</span><span class="end">${i<6?"live":"later"}</span></div>`).join("");
+  const list=p0==="content"?POSTS:DEMOS;
+  return `<h3>${p0==="content"?"Content":"Websites"}</h3><h2>${p0==="content"?"What goes out each week":"The demos on the site"}</h2>`+list.map(k=>`<div class="row"><span class="dot" style="background:${p0==="content"?"#a78bfa":"#f472b6"}"></span><span class="name">${k}</span></div>`).join("");
+}
+window.__go=go;
+go([]);
+}
+</script>
+</body>
+</html>

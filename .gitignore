@@ -53,3 +53,10 @@ backups/
 # notes script cache (copies of private notes)
 .notes-sync/
 .sales-sync/
+
+# export for ChatGPT (holds planner data)
+for-chatgpt/
+
+# local test copies of planner data, and wrangler local state
+offline/
+cloud/.wrangler/
