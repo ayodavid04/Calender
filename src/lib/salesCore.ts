@@ -48,6 +48,14 @@ export interface LeadData {
   subscriber_type: string;
   tps_ctps_result: string;
   lost_reason?: string;
+  /** The day the laptop's TPS/CTPS screen was done (YYYY-MM-DD). A screen older than 28 days stops counting. */
+  screened_date?: string;
+  /** The market a lead was found for ("h1", "h2"), from its group, e.g. "Detailing, tint and valeting (H1)". */
+  market?: string;
+  /** The 8 Dec check on a market's call list: "keep", "keep (low)" (confirm still trading), "verify ..." (not checked yet). */
+  verify?: string;
+  /** The job software a market firm is known to use, from its call list. */
+  software?: string;
 }
 
 export interface Lead {
@@ -72,10 +80,53 @@ export interface LogEntry {
 export interface Board {
   /** When the laptop worked this out. */
   at: string;
-  followups: { lead_id: string; name: string; what: string; due: string; since: string }[];
+  /** `sent`: the day the first email went (no reply since); `drafted`: written, not sent yet. */
+  followups: { lead_id: string; name: string; what: string; due: string; since: string; kind?: "agency" | "lead"; sent?: string | null; drafted?: boolean }[];
   waiting: { id: string; title: string; detail: string; tone: "go" | "warn"; file?: string }[];
   markets: { name: string; segment?: string; uk: string; ie: string; pass_uk?: string; note?: string; file?: string; sample?: boolean }[];
   agents: { id: string; name: string; does: string; last_ran: string | null; made: string; waiting?: string }[];
+  /** The Travinyx dashboard's part (scripts/sales.mts). Missing until the laptop's sync has run once with it. */
+  tx?: TxBoard;
+}
+
+/** How far a market got: at calls, dropped at the shortlist, screened then parked, dropped after calls, or not researched yet. */
+export type MarketGroup = "calls" | "short" | "park" | "dropped" | "wait";
+
+export interface TxMarket {
+  id: string;
+  name: string;
+  group: MarketGroup;
+  /** The furthest stage reached: 0 Research, 1 Screened, 2 Shortlisted, then the call stages. */
+  reach: number;
+  /** Who the market is: the segment being tested. */
+  seg?: string;
+  /** What the calls test, and the price question. */
+  test?: string;
+  /** Why it stopped where it did. */
+  verdict?: string;
+  /** Firms found for it and left off at the check, with the reason. */
+  left_off?: { name: string; reason: string }[];
+}
+
+export interface CallScript {
+  opener: string;
+  then: string[];
+  questions: [string, string][];
+  before: string;
+}
+
+export interface TxBoard {
+  /** When the laptop built this (ISO). Calls logged in the app after it are added on top of `contacts`. */
+  built_at: string;
+  /** Everything in contact-log.csv: per week (the Monday's date) emails and calls, and the totals. */
+  contacts: { weeks: Record<string, [number, number]>; emails: number; calls: number; replies: number; since: string | null };
+  markets: TxMarket[];
+  /** The opener and questions for each market at calls, from its call sheet. */
+  scripts: Record<string, CallScript | null>;
+  /** What Claude keeps in mind for Travinyx posts, and the sites built so far, from Claude's memory files. */
+  content: { title: string; body: string }[];
+  /** `rule`: how Claude builds sites, not a site. */
+  websites: { title: string; body: string; rule?: boolean }[];
 }
 
 export const OUTCOMES = ["no answer", "voicemail", "gatekeeper", "talked", "not interested", "call back"] as const;

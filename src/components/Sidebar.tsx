@@ -12,7 +12,8 @@ import { useUI } from "./ui";
 
 /** The Clients screen: all projects, one client, or one project. */
 export type CrmPlace = "projects" | `client:${string}` | `project:${string}`;
-export type Place = "home" | "calendar" | "routines" | "matrix" | "focus" | "journal" | "sales" | CrmPlace | MsgPlace | ViewId;
+/** `tx:...` is the Travinyx dashboard: "tx:overview", "tx:markets/h2", "tx:ready/<lead id>"... */
+export type Place = "home" | "calendar" | "routines" | "matrix" | "focus" | "journal" | `tx:${string}` | CrmPlace | MsgPlace | ViewId;
 
 export const isCrm = (p: Place): p is CrmPlace => p === "projects" || p.startsWith("client:") || p.startsWith("project:");
 

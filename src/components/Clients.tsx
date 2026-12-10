@@ -12,6 +12,7 @@ import { Field, Segmented, Sheet, ghostButton, inputClass, primaryButton } from 
 import { Icon } from "./Icon";
 import { ProjectCard } from "./Projects";
 import { SyncLine, type Place } from "./Sidebar";
+import { useReadyCount } from "./Travinyx";
 import { usePref, useUI } from "./ui";
 
 /**
@@ -28,6 +29,7 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
   const personal = projects.filter((p) => !p.clientId || !clients.some((c) => c.id === p.clientId));
   const lists = [...state.lists].sort((a, b) => a.order - b.order);
   const doNow = useMemo(() => priorityBoxes(state, today).do.length, [state, today]);
+  const readyToCall = useReadyCount();
   // Folded-shut clients, and projects opened to show their parts, are remembered on this device.
   const [shut, setShut] = usePref<string[]>("crmShut", []);
   const [partsOpen, setPartsOpen] = usePref<string[]>("partsOpen", []);
@@ -127,6 +129,23 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
         <div className="flex">{row("journal", "Journal", <Icon name="book" size={16} />)}</div>
       </div>
 
+      {/* Dashboards open on their own, with their own menu. Travinyx shows the firms ready to call. */}
+      {heading("Dashboards")}
+      <div className="space-y-px">
+        <div className="flex">
+          {row("tx:overview", "Travinyx", <Icon name="briefcase" size={16} />, readyToCall ? <span className="tx-count" title={`${readyToCall} ready to call`}>{readyToCall}</span> : undefined)}
+        </div>
+        <div className="flex" title="Trading gets its own dashboard later">
+          <div className="flex h-[32px] min-w-0 flex-1 cursor-default items-center gap-2.5 rounded-[var(--radius-md)] px-2.5 text-[13.5px] text-muted" aria-disabled="true">
+            <span className="flex w-[18px] shrink-0 justify-center">
+              <Icon name="trend" size={16} />
+            </span>
+            <span className="min-w-0 flex-1 truncate">Trading</span>
+            <span className="tx-later">Later</span>
+          </div>
+        </div>
+      </div>
+
       {heading(
         <button onClick={() => onPick("projects")} className="hover:text-ink">
           Clients
@@ -188,13 +207,6 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
               </div>
               {isOpen && top.length > 0 && (
                 <div className="ml-[30px] space-y-px border-l border-line pl-0.5">
-                  {/* Travinyx opens to its Sales page first: calls, pipeline, markets and agents. */}
-                  {l.name.toLowerCase() === "travinyx" && (
-                    <div className="flex items-center">
-                      <span className="w-[20px] shrink-0" />
-                      {row("sales", <span className="text-[13px]">Sales</span>, <Icon name="phone" size={14} />)}
-                    </div>
-                  )}
                   {top.map((sec) => {
                     const inner = childrenOf(l, sec.id);
                     const secOpen = sectionsOpen.includes(sec.id);

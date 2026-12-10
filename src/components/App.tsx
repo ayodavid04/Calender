@@ -27,7 +27,7 @@ import { QuickAdd } from "./QuickAdd";
 import { Segmented, Sheet } from "./Sheet";
 import { Badge, isCrm, modeOf, type CrmPlace, type Place } from "./Sidebar";
 import { SpaceView } from "./Space";
-import { SalesView } from "./Sales";
+import { TravinyxNav, TravinyxView, isTx } from "./Travinyx";
 import { flatSections, parseSpacePlace } from "@/lib/spaces";
 import { JournalView, TonightSheet, dayEntry } from "./Journal";
 import { NoteComposer } from "./Notes";
@@ -184,7 +184,7 @@ function Planner() {
     if (isCrm(p)) setLastCrm(p);
     else if (isMsg(p)) {
       if (!p.startsWith("dm:")) setLastMsgList(p);
-    } else if (p !== "home" && p !== "calendar" && p !== "routines" && p !== "matrix" && p !== "focus" && p !== "journal" && p !== "sales") setLastView(p);
+    } else if (p !== "home" && p !== "calendar" && p !== "routines" && p !== "matrix" && p !== "focus" && p !== "journal" && !isTx(p)) setLastView(p);
     // Lists, tags and Completed open from the Projects panel, so the briefcase goes back to them.
     if (p.startsWith("list:") || p.startsWith("tag:") || p === "closed") setLastCrm(p as CrmPlace);
     setDrawer(false);
@@ -230,7 +230,8 @@ function Planner() {
   // On a project, the add button adds a to-do to it.
   const shownProject = safePlace.startsWith("project:") ? (state.projects ?? []).find((p) => p.id === safePlace.slice(8).split("/")[0]) : undefined;
   const addDefaults: Draft | undefined = shownProject ? { projectId: shownProject.id, listId: shownProject.listId } : undefined;
-  const nav = <CrmNav current={safePlace} onPick={pick} />;
+  // Travinyx has its own menu in place of the planner's while it's open.
+  const nav = isTx(safePlace) ? <TravinyxNav current={safePlace} onPick={pick} /> : <CrmNav current={safePlace} onPick={pick} />;
 
   // The night's journal: asked once at the journal time (Settings), if today's entry isn't written yet.
   const { notes } = useNotes();
@@ -313,8 +314,8 @@ function Planner() {
             <FocusView onMenu={() => setDrawer(true)} />
           ) : safePlace === "journal" ? (
             <JournalView onMenu={() => setDrawer(true)} />
-          ) : safePlace === "sales" ? (
-            <SalesView onMenu={() => setDrawer(true)} />
+          ) : isTx(safePlace) ? (
+            <TravinyxView place={safePlace} onMenu={() => setDrawer(true)} />
           ) : safePlace.startsWith("list:") ? (
             <SpaceView key={safePlace} {...parseSpacePlace(safePlace)} onMenu={() => setDrawer(true)} onPick={pick} />
           ) : (

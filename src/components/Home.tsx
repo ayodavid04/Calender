@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { moveLater, toggleDone, useAppState } from "@/lib/store";
 import { fmtDay, fmtDuration, fmtTime, hm, todayYmd } from "@/lib/dates";
 import { blocksOn, comingUp, freeGaps, gapCandidates, isBig, overdueSplit, priorityBoxes, splitDay, type Block, type Coming } from "@/lib/home";
@@ -9,6 +9,8 @@ import { challengeFor } from "@/server/widget";
 import { nextUp, projectColor, projectTasks, sortProjects } from "@/lib/projects";
 import type { Task } from "@/lib/types";
 import { startFocus } from "./Focus";
+import { useFitCount, useWide } from "./fit";
+import { TravinyxCard } from "./Travinyx";
 import { Icon } from "./Icon";
 import { outlineButton, primaryButton } from "./Sheet";
 import { INBOX_COLOR, useNow, usePref, useUI } from "./ui";
@@ -239,6 +241,11 @@ export function HomeView() {
             <div className="order-7 min-w-0 shrink-0 empty:hidden">
               <HardCard today={today} />
             </div>
+
+            {/* Last in the column and the one that gives way: it shows the rows that fit. */}
+            <div className="order-8 min-w-0 shrink-0 empty:hidden lg:flex lg:min-h-0 lg:shrink lg:flex-col">
+              <TravinyxCard />
+            </div>
           </div>
         </div>
 
@@ -344,46 +351,6 @@ function HardCard({ today }: { today: string }) {
       <p className="mt-3 rounded-[var(--radius-md)] bg-sunken px-3 py-2.5 text-[13.5px] leading-relaxed text-ink-2">{LINES[c.day % LINES.length]}</p>
     </section>
   );
-}
-
-/** True on a laptop-width screen (Tailwind lg), where Home fits the screen instead of scrolling. */
-function useWide(): boolean {
-  const [wide, setWide] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia("(min-width: 1024px)");
-    const on = () => setWide(mq.matches);
-    on();
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
-  return wide;
-}
-
-/**
- * How many rows of the list fit inside `box` without being cut off. Every row stays laid out (the ones that
- * don't fit are only made invisible), so measuring never changes the layout it measures.
- */
-function useFitCount(box: React.RefObject<HTMLElement | null>, on: boolean, count: number, rowSel = "ol > li"): number {
-  const [fits, setFits] = useState(Infinity);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!on || !el) return;
-    const measure = () => {
-      const limit = el.getBoundingClientRect().bottom;
-      const rows = [...el.querySelectorAll(`:scope > ${rowSel}`)] as HTMLElement[];
-      let n = 0;
-      for (const r of rows) {
-        if (r.getBoundingClientRect().bottom > limit + 0.5) break;
-        n++;
-      }
-      setFits(n);
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [box, on, count, rowSel]);
-  return on ? fits : Infinity;
 }
 
 /** The time, moving on exactly when the minute changes. */

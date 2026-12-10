@@ -1,12 +1,16 @@
 "use client";
 
 /**
- * Travinyx sales data for the Sales page: leads, the call log and the laptop's board, from the planner API
- * (cloud/src/index.ts, /sales). Only fetched while the Sales page is open, and only rows changed since the
- * last pull. A copy is kept on this device so the page opens straight away and calls can be logged offline.
+ * Travinyx sales data: leads, the call log and the laptop's board, from the planner API (cloud/src/index.ts, /sales).
+ * One copy shared by the sidebar count, the Home card and the Travinyx dashboard, kept on this device so they show
+ * straight away and calls can be logged offline.
+ *
+ * What it costs: a pull asks only for rows changed since the last one (a few dozen bytes when nothing changed).
+ * It pulls when something that shows it first appears and when the app gets focus (at most every 2 minutes),
+ * and every 2 minutes only while the dashboard itself is open. Nothing pulls in the background.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { api, cloudEnabled, SignedOut } from "./api";
 import { stageAfter, type Board, type Lead, type LogEntry, type Stage } from "./salesCore";
 
@@ -25,6 +29,7 @@ type Pending =
 
 const KEY = "planner:sales";
 const empty: Cache = { at: null, leads: {}, log: [], board: null, outbox: [] };
+const QUIET_MS = 120000;
 
 function load(): Cache {
   try {
@@ -43,6 +48,53 @@ function save(c: Cache) {
   }
 }
 
+export type SalesStatus = "loading" | "ready" | "offline" | "local";
+
+export interface SalesSnapshot {
+  leads: Lead[];
+  log: LogEntry[];
+  board: Board | null;
+  status: SalesStatus;
+  /** Calls and checks logged here that haven't reached the API yet. */
+  waiting: number;
+}
+
+/* ---------- the one shared copy ---------- */
+
+let cache: Cache | null = null;
+let status: SalesStatus = cloudEnabled ? "loading" : "local";
+let snapshot: SalesSnapshot | null = null;
+const listeners = new Set<() => void>();
+
+const current = () => (cache ??= load());
+
+function emit() {
+  snapshot = null;
+  listeners.forEach((l) => l());
+}
+
+function getSnapshot(): SalesSnapshot {
+  if (!snapshot) {
+    const c = current();
+    snapshot = { leads: Object.values(c.leads), log: c.log, board: c.board, status, waiting: c.outbox.length };
+  }
+  return snapshot;
+}
+
+const SERVER: SalesSnapshot = { leads: [], log: [], board: null, status: "loading", waiting: 0 };
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+/** The copy on this device is the truth: every change reads it, saves it, then shows it. */
+function update(fn: (c: Cache) => Cache) {
+  cache = fn(load());
+  save(cache);
+  emit();
+}
+
 interface Pulled {
   at: string | null;
   leads: Lead[];
@@ -55,22 +107,16 @@ async function send(p: Pending) {
   else await api(`/sales/lead/${encodeURIComponent(p.id)}`, { method: "PATCH", body: JSON.stringify(p.patch) });
 }
 
-export type SalesStatus = "loading" | "ready" | "offline" | "local";
+const pendingKey = (p: Pending) => (p.type === "log" ? p.entry.id : `${p.id}:${JSON.stringify(p.patch)}`);
 
-export function useSales() {
-  // Read in the initializer, like usePref: this screen only renders in the browser.
-  const [cache, setCache] = useState<Cache>(() => (typeof window === "undefined" ? empty : load()));
-  const [status, setStatus] = useState<SalesStatus>(cloudEnabled ? "loading" : "local");
+let pulling: Promise<void> | null = null;
+let lastPull = 0;
 
-  // The copy on this device is the truth: every change reads it, saves it, then shows it.
-  const update = useCallback((fn: (c: Cache) => Cache) => {
-    const next = fn(load());
-    save(next);
-    setCache(next);
-  }, []);
-
-  const refresh = useCallback(async () => {
-    if (!cloudEnabled) return;
+/** Sends what's waiting, then pulls what changed. One at a time. */
+function refresh(): Promise<void> {
+  if (!cloudEnabled) return Promise.resolve();
+  pulling ??= (async () => {
+    lastPull = Date.now();
     const c = load();
     try {
       // Send what's waiting first, so the pull already includes it.
@@ -89,56 +135,78 @@ export function useSales() {
         for (const l of r.leads) leads[l.id] = l;
         const seen = new Set(now.log.map((e) => e.id));
         const log = [...now.log, ...r.log.filter((e) => !seen.has(e.id))];
-        const sentIds = new Set(c.outbox.filter((p) => !left.includes(p)).map((p) => (p.type === "log" ? p.entry.id : `${p.id}:${JSON.stringify(p.patch)}`)));
-        const outbox = now.outbox.filter((p) => !sentIds.has(p.type === "log" ? p.entry.id : `${p.id}:${JSON.stringify(p.patch)}`));
+        const sent = new Set(c.outbox.filter((p) => !left.includes(p)).map(pendingKey));
+        const outbox = now.outbox.filter((p) => !sent.has(pendingKey(p)));
         return { at: r.at ?? now.at, leads, log, board: r.board ?? now.board, outbox };
       });
-      setStatus("ready");
+      status = "ready";
     } catch {
-      setStatus("offline");
+      status = "offline";
     }
-  }, [update]);
+    emit();
+  })().finally(() => {
+    pulling = null;
+  });
+  return pulling;
+}
 
-  useEffect(() => {
-    // First pull straight after the page shows, then on focus and every 2 minutes while it's open.
-    const first = setTimeout(() => void refresh(), 0);
-    const onFocus = () => void refresh();
-    window.addEventListener("focus", onFocus);
-    const id = setInterval(() => void refresh(), 120000);
-    return () => {
-      clearTimeout(first);
-      window.removeEventListener("focus", onFocus);
-      clearInterval(id);
-    };
-  }, [refresh]);
+/* ---------- when to pull ---------- */
 
-  const queue = useCallback(
-    (p: Pending, apply: (c: Cache) => Cache) => {
-      update((c) => ({ ...apply(c), outbox: [...c.outbox, p] }));
-      void refresh();
-    },
-    [update, refresh],
-  );
+let users = 0;
+let live = 0;
+let timer: ReturnType<typeof setInterval> | null = null;
+
+const onFocus = () => {
+  if (Date.now() - lastPull > QUIET_MS) void refresh();
+};
+
+function attach(isLive: boolean) {
+  users++;
+  if (isLive) live++;
+  if (users === 1) window.addEventListener("focus", onFocus);
+  if (live && !timer) timer = setInterval(() => void refresh(), QUIET_MS);
+  // The dashboard pulls as it opens; the sidebar and Home card only if the last pull is a while ago.
+  if (isLive || Date.now() - lastPull > QUIET_MS) void refresh();
+  return () => {
+    users--;
+    if (isLive) live--;
+    if (!live && timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+    if (!users) window.removeEventListener("focus", onFocus);
+  };
+}
+
+function queue(p: Pending, apply: (c: Cache) => Cache) {
+  update((c) => ({ ...apply(c), outbox: [...c.outbox, p] }));
+  void refresh();
+}
+
+/* ---------- the hook ---------- */
+
+/** `live`: the dashboard itself, which keeps the copy fresh while it's open. */
+export function useSales(opts: { live?: boolean } = {}) {
+  const snap = useSyncExternalStore(subscribe, getSnapshot, () => SERVER);
+  const isLive = !!opts.live;
+  useEffect(() => attach(isLive), [isLive]);
 
   /** Log a call or a follow-up email. Moves the lead on the same way the API does. */
-  const logIt = useCallback(
-    (leadId: string, outcome: string, opts: { note?: string; nextDate?: string | null; channel?: "call" | "email" } = {}) => {
-      const entry: LogEntry = {
-        id: crypto.randomUUID(),
-        lead_id: leadId,
-        channel: opts.channel ?? "call",
-        outcome,
-        note: opts.note?.trim() || null,
-        next_date: opts.nextDate ?? null,
-        created_at: new Date().toISOString(),
-      };
-      queue({ type: "log", entry }, (c) => {
-        const l = c.leads[leadId];
-        return { ...c, log: [...c.log, entry], leads: l ? { ...c.leads, [leadId]: { ...l, stage: stageAfter(l.stage, outcome) } } : c.leads };
-      });
-    },
-    [queue],
-  );
+  const logIt = useCallback((leadId: string, outcome: string, o: { note?: string; nextDate?: string | null; channel?: "call" | "email" } = {}) => {
+    const entry: LogEntry = {
+      id: crypto.randomUUID(),
+      lead_id: leadId,
+      channel: o.channel ?? "call",
+      outcome,
+      note: o.note?.trim() || null,
+      next_date: o.nextDate ?? null,
+      created_at: new Date().toISOString(),
+    };
+    queue({ type: "log", entry }, (c) => {
+      const l = c.leads[leadId];
+      return { ...c, log: [...c.log, entry], leads: l ? { ...c.leads, [leadId]: { ...l, stage: stageAfter(l.stage, outcome) } } : c.leads };
+    });
+  }, []);
 
   const setStage = useCallback(
     (leadId: string, stage: Stage) =>
@@ -146,7 +214,7 @@ export function useSales() {
         const l = c.leads[leadId];
         return l ? { ...c, leads: { ...c.leads, [leadId]: { ...l, stage } } } : c;
       }),
-    [queue],
+    [],
   );
 
   const setTps = useCallback(
@@ -155,8 +223,8 @@ export function useSales() {
         const l = c.leads[leadId];
         return l ? { ...c, leads: { ...c.leads, [leadId]: { ...l, tps, tps_at: tps ? new Date().toISOString().slice(0, 10) : null } } } : c;
       }),
-    [queue],
+    [],
   );
 
-  return { leads: Object.values(cache.leads), log: cache.log, board: cache.board, status, waiting: cache.outbox.length, logIt, setStage, setTps, refresh };
+  return { ...snap, logIt, setStage, setTps, refresh };
 }

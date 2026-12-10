@@ -47,6 +47,11 @@ const PATHS: Record<string, string> = {
   chat: "M7.9 20A9 9 0 1 0 4 16.1L2 22z",
   archive: "M21 8v13H3V8M1 3h22v5H1zM10 12h4",
   external: "M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
+  gauge: "M4 13a8 8 0 0 1 16 0M12 13l4-4M4 17h16",
+  bars: "M4 20V10M10 20V4M16 20v-7M22 20H2",
+  trend: "M4 19.5h16M5 15.5l4.5-4.5 3.5 3 6-6.5M15 7.5h4v4",
+  content: "M6.5 4h11A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-11A2.5 2.5 0 0 1 6.5 4zM8 9h8M8 13h8M8 17h5",
+  browser: "M5.5 5h13a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3.5 9h17",
 };
 
 export function Icon({ name, size = 18, className = "" }: { name: keyof typeof PATHS; size?: number; className?: string }) {

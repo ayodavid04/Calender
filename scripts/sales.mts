@@ -2,6 +2,11 @@
 //
 //   npx -y tsx C:/dev/planner/scripts/sales.mts sync         bring calls and TPS checks down, then push leads and the board up
 //   npx -y tsx C:/dev/planner/scripts/sales.mts sync --dry   show what would change, write and send nothing
+//   npx -y tsx C:/dev/planner/scripts/sales.mts sync --dump out.json   write what the app would get, no API call (for testing)
+//
+// Always run by hand, never on a timer (David, 3 Dec: no auto sync after the Supabase egress blocks).
+// The Travinyx dashboard's part of the board (tx) comes from market/markets.json, the call lists and call sheets in
+// market/validation/, contact-log.csv, and Claude's memory files for the Content and Websites pages.
 //
 // Down (first, so the board pushed after it is current):
 //   calls and follow-ups logged in the app  -> appended to prospects/ops/contact-log.csv
@@ -22,6 +27,10 @@ const LEADS = `${ops}/leads-master.csv`;
 const AGENCIES = `${ops}/agencies-master.csv`;
 const CONTACT_LOG = `${ops}/contact-log.csv`;
 const MARKET_DIR = `${ops}/market`;
+const VALIDATION = `${MARKET_DIR}/validation`;
+/** The market list for the Travinyx dashboard: name, how far each got, who it's for and why it stopped. */
+const MARKETS_FILE = `${MARKET_DIR}/markets.json`;
+const MEMORY_DIR = "C:/Users/ayoda/.claude/projects/C--dev/memory";
 const BRIEF = `${ops}/compliance-brief.md`;
 const SPEC = "plans/2026-12-03-industry-offer-research-SPEC.md";
 const PARTS = "C:/dev/travinyx/marketing/leads/batches/parts";
@@ -190,10 +199,30 @@ async function down(leads: Csv, agencies: Csv, contactLog: Csv) {
 
 /* ---------- up: leads and the board ---------- */
 
+/** "Detailing, tint and valeting (H1)" -> "h1". */
+const marketOf = (group: string) => group.match(/\((H\d+)\)/i)?.[1].toLowerCase() ?? null;
+const digits = (s: string) => s.replace(/\D/g, "");
+
+/** Each market's call list (market/validation/call-list-h1.csv ...): the 8 Dec check and the software, found by phone or name. */
+function callLists() {
+  const byKey = new Map<string, Record<string, string>>();
+  if (!existsSync(VALIDATION)) return byKey;
+  for (const f of readdirSync(VALIDATION).filter((x) => /^call-list-h\d+\.csv$/i.test(x))) {
+    for (const r of readCsv(`${VALIDATION}/${f}`).rows) {
+      if (r.phone) byKey.set(`p:${digits(r.phone)}`, r);
+      if (r.business) byKey.set(`n:${r.business.toLowerCase()}`, r);
+    }
+  }
+  return byKey;
+}
+
 function leadRows(leads: Csv, agencies: Csv) {
   const out: { id: string; stage: string; data: Record<string, unknown> }[] = [];
+  const lists = callLists();
   for (const r of leads.rows) {
     if (!r.id) continue;
+    const market = marketOf(r.group);
+    const cl = market ? (lists.get(`p:${digits(r.phone)}`) ?? lists.get(`n:${r.name.toLowerCase()}`)) : undefined;
     let stage = "new";
     let lost: string | undefined;
     if (/letting/i.test(r.group)) (stage = "lost"), (lost = "Market dropped 4 Nov: 17 called, 0 bought");
@@ -224,6 +253,11 @@ function leadRows(leads: Csv, agencies: Csv) {
         subscriber_type: r.subscriber_type,
         tps_ctps_result: r.tps_ctps_result,
         ...(lost ? { lost_reason: lost } : {}),
+        // Only when there is something, so leads without them don't change and get sent to every device again.
+        ...(r.screened_date ? { screened_date: r.screened_date } : {}),
+        ...(market ? { market } : {}),
+        ...(cl?.verify_status ? { verify: cl.verify_status } : {}),
+        ...(cl?.software_used ? { software: cl.software_used } : {}),
       },
     });
   }
@@ -262,15 +296,18 @@ function leadRows(leads: Csv, agencies: Csv) {
 function followups(leads: Csv, agencies: Csv, contactLog: Csv) {
   const lastContact = new Map<string, string>();
   for (const r of contactLog.rows) if (r.date > (lastContact.get(r.lead_id) ?? "")) lastContact.set(r.lead_id, r.date);
-  const out: { lead_id: string; name: string; what: string; due: string; since: string }[] = [];
+  const out: { lead_id: string; name: string; what: string; due: string; since: string; kind: "agency" | "lead"; sent: string | null; drafted: boolean }[] = [];
   for (const r of agencies.rows) {
     if (!/sent|drafted/i.test(r.status) || !r.next_date) continue;
-    const what = /drafted/i.test(r.status) ? `Send touch 1. ${cap(r.next_action)}` : `${cap(r.next_action.replace(/^touch 2/i, "touch 2 email"))}. First emailed ${lastContact.has(r.id) ? shortDate(Date.parse(lastContact.get(r.id)!)) : "earlier"}`;
-    out.push({ lead_id: r.id, name: r.name, what: clip(what, 140), due: r.next_date, since: lastContact.get(r.id) ?? r.next_date });
+    const drafted = /drafted/i.test(r.status);
+    const sent = lastContact.get(r.id) ?? null;
+    const what = drafted ? "Partner agency. First email written, not sent yet" : `Partner agency. Emailed ${sent ? shortDate(Date.parse(sent)) : "earlier"}, no reply`;
+    out.push({ lead_id: r.id, name: r.name, what, due: r.next_date, since: sent ?? r.next_date, kind: "agency", sent: drafted ? null : sent, drafted });
   }
   for (const r of leads.rows) {
     if (!r.next_date || !r.status || /letting/i.test(r.group) || /not a fit|skipped/i.test(r.status)) continue;
-    out.push({ lead_id: r.id, name: r.name, what: clip(cap(r.next_action), 140), due: r.next_date, since: lastContact.get(r.id) ?? r.next_date });
+    const sent = lastContact.get(r.id) ?? null;
+    out.push({ lead_id: r.id, name: r.name, what: clip(cap(r.next_action), 140), due: r.next_date, since: sent ?? r.next_date, kind: "lead", sent, drafted: false });
   }
   return out;
 }
@@ -375,6 +412,123 @@ function agents(leads: Csv, agencies: Csv) {
   ];
 }
 
+/* ---------- the Travinyx dashboard ---------- */
+
+/** The Monday (YYYY-MM-DD) of the week a day falls in. */
+function mondayOf(day: string) {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+/** contact-log.csv per week, for the chart and the totals. The app adds calls logged since this was built. */
+function contacts(contactLog: Csv) {
+  const weeks: Record<string, [number, number]> = {};
+  let emails = 0;
+  let calls = 0;
+  let replies = 0;
+  const rows = contactLog.rows.filter((r) => r.date && !/^skipped$/i.test(r.outcome));
+  for (const r of rows) {
+    const w = (weeks[mondayOf(r.date)] ??= [0, 0]);
+    if (r.channel === "call") {
+      w[1]++;
+      calls++;
+    } else {
+      w[0]++;
+      emails++;
+    }
+    if (/repl/i.test(r.outcome)) replies++;
+  }
+  return { weeks, emails, calls, replies, since: rows.map((r) => r.date).sort()[0] ?? null };
+}
+
+/** markets.json, each market given the firms left off at its check (validation/held-and-removed.csv). */
+function txMarkets() {
+  if (!existsSync(MARKETS_FILE)) return [];
+  const list = JSON.parse(readFileSync(MARKETS_FILE, "utf8")) as { id: string; name: string; group: string; reach: number; seg?: string; test?: string; verdict?: string }[];
+  const leftFile = `${VALIDATION}/held-and-removed.csv`;
+  const left = existsSync(leftFile) ? readCsv(leftFile).rows : [];
+  return list.map((m) => {
+    const off = left.filter((r) => r.hypothesis.toLowerCase() === m.id).map((r) => ({ name: r.business, reason: clip(cap(r.reason), 120) }));
+    return { ...m, ...(off.length ? { left_off: off } : {}) };
+  });
+}
+
+/** The opener, what to say next, the questions and the note before dialling, from a market's call sheet. */
+function readScript(file: string) {
+  if (!existsSync(file)) return null;
+  const t = readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+  const opener = t.match(/## Opener\n+>\s*(.+)/)?.[1] ?? "";
+  const after = (t.split(/## Opener\n+>.*\n/)[1] ?? "").split(/\n## /)[0];
+  const then = after.split("\n").map((s) => s.trim()).filter(Boolean);
+  const questions = [...t.matchAll(/^\|\s*(\d+)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*$/gm)].map((m) => [m[2], m[3]] as [string, string]);
+  const before = (t.match(/\*\*Before you dial:\*\*\s*(.+)/)?.[1] ?? "").replace(/`/g, "").replace(/\s+/g, " ").trim();
+  return { opener, then, questions, before };
+}
+
+/** Claude's memory files that belong on the Content and Websites pages. TruDrive stays off: it's a favour for a friend, not Travinyx. */
+const MEMORY_PAGES = {
+  content: ["project_income_content_plan", "feedback_showcase_posts_speak_wider", "feedback_vary_ad_formats", "reference_facebook_groups_leads"],
+  websites: [
+    "project_travinyx_site_setup",
+    "project_six_demos",
+    "project_vbm",
+    "project_mm_spark",
+    "project_riris_bakes",
+    "project_bestie_gift",
+    "project_argence_cinematic_site",
+    "project_jewellery_cinematic",
+    "project_watch_cinematic_demo",
+    "project_travinyx_scroll_craft_rebuild",
+    "project_hosting_vercel_move",
+    "feedback_website_standards",
+    "feedback_trade_sites_conventional",
+    "feedback_demos_distinct_identities",
+    "feedback_mockups_always_two_with_real_images",
+    "reference_drop_in_motion",
+    "reference_local_trade_seo",
+    "reference_ui_demo_film",
+  ],
+};
+
+/**
+ * Title and one line for each memory file, from its line in MEMORY.md (kept current, where a file's own description
+ * can be weeks old), else the file's description. `rule` for how Claude works, not a site.
+ */
+function memoryItems(stems: string[]) {
+  const indexFile = `${MEMORY_DIR}/MEMORY.md`;
+  const index = existsSync(indexFile) ? readFileSync(indexFile, "utf8") : "";
+  const out: { title: string; body: string; rule?: boolean }[] = [];
+  for (const stem of stems) {
+    const f = `${MEMORY_DIR}/${stem}.md`;
+    if (!existsSync(f)) continue;
+    const raw = readFileSync(f, "utf8");
+    // "- [Title](stem.md) — what it says"
+    const line = index.match(new RegExp(`^- \\[([^\\]]+)\\]\\(${stem}\\.md\\)\\s*[—–-]\\s*(.+)$`, "m"));
+    const title = line?.[1] ?? stem;
+    const own = raw.match(/^description:\s*"?(.+?)"?\s*$/m)?.[1] ?? "";
+    const desc = (line?.[2] ?? own).replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+    // No dashes as punctuation on screen: " - " and long dashes become commas.
+    const body = clip(desc.replace(/\s+[-–—]\s+/g, ", ").replace(/[–—]/g, ", ").replace(/\s+/g, " ").trim(), 220);
+    out.push({ title, body, ...(stem.startsWith("project_") ? {} : { rule: true }) });
+  }
+  return out;
+}
+
+function txBoard(contactLog: Csv) {
+  const mk = txMarkets();
+  const scripts: Record<string, ReturnType<typeof readScript>> = {};
+  for (const m of mk.filter((x) => x.group === "calls")) scripts[m.id] = readScript(`${VALIDATION}/${m.id.toUpperCase()}-questions.md`);
+  return {
+    built_at: new Date().toISOString(),
+    contacts: contacts(contactLog),
+    markets: mk,
+    scripts,
+    content: memoryItems(MEMORY_PAGES.content),
+    websites: memoryItems(MEMORY_PAGES.websites),
+  };
+}
+
 /* ---------- run ---------- */
 
 async function main() {
@@ -395,14 +549,18 @@ async function main() {
   const leads = readCsv(LEADS);
   const agencies = readCsv(AGENCIES);
   const contactLog = readCsv(CONTACT_LOG);
+  const dump = args.indexOf("--dump");
 
-  await down(leads, agencies, contactLog);
+  // --dump only writes a file for testing, so it never touches the API.
+  if (dump < 0) await down(leads, agencies, contactLog);
 
   const rows = leadRows(leads, agencies);
-  const board = { at: today, followups: followups(leads, agencies, contactLog), waiting: waiting(leads), markets: markets(), agents: agents(leads, agencies) };
+  const board = { at: today, followups: followups(leads, agencies, contactLog), waiting: waiting(leads), markets: markets(), agents: agents(leads, agencies), tx: txBoard(contactLog) };
   const stages = rows.reduce<Record<string, number>>((m, r) => ((m[r.stage] = (m[r.stage] ?? 0) + 1), m), {});
   console.log(`Up: ${rows.length} leads (first-time stages ${JSON.stringify(stages)}), ${board.followups.length} follow-ups, ${board.waiting.length} waiting, ${board.markets.length} markets, ${board.agents.length} agents`);
-  const dump = args.indexOf("--dump");
+  const t = board.tx;
+  console.log(`Travinyx: ${t.markets.length} markets (${t.markets.filter((m) => m.group === "calls").length} at calls), ${t.contacts.emails} emails and ${t.contacts.calls} calls in contact-log.csv, scripts for ${Object.keys(t.scripts).filter((k) => t.scripts[k]).join(", ") || "none"}, ${t.content.length} content and ${t.websites.length} website notes, board ${(JSON.stringify(board).length / 1024).toFixed(1)} KB`);
+  if (!t.markets.length) console.log(`  No ${MARKETS_FILE}: the dashboard shows the markets once it exists.`);
   if (dump >= 0) {
     // What the app's GET /sales would return on a first pull, for testing the page without the API.
     const leadsOut = rows.map((r) => ({ id: r.id, stage: r.stage, tps: null, tps_at: null, data: r.data }));
