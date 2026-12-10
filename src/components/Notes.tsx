@@ -5,8 +5,11 @@ import { useAppState } from "@/lib/store";
 import { fmtTime, hm } from "@/lib/dates";
 import { projectColor } from "@/lib/projects";
 import { findSection, sectionLabel, spacePlace } from "@/lib/spaces";
+import { autoFor, blockChoices, blocksAt, forFields, forText, noteFor, stampLabel, type NoteFor } from "@/lib/madeFor";
+import type { Block } from "@/lib/home";
 import {
   FEELINGS,
+  MADE_FOR_WORD,
   NOTE_TYPE_NAMES,
   addNote,
   byDay,
@@ -15,6 +18,7 @@ import {
   updateNote,
   usePicture,
   type Feeling,
+  type MadeFor,
   type Note,
   type NoteDraft,
   type NoteImage,
@@ -22,7 +26,7 @@ import {
 } from "@/lib/notes";
 import type { AppState, Task } from "@/lib/types";
 import { Icon } from "./Icon";
-import { useUI } from "./ui";
+import { useNow, useUI } from "./ui";
 
 /* ---------- small parts ---------- */
 
@@ -43,6 +47,67 @@ const FEELING_TONE: Record<Feeling, string> = {
 };
 
 const pill = "inline-flex items-center rounded-full px-2 py-[1px] text-[11px] font-semibold";
+
+const FOR_TONE: Record<MadeFor, string> = {
+  random: "bg-sunken text-ink-2",
+  while: "bg-accent-soft text-accent",
+  after: "bg-[rgba(35,130,79,0.12)] text-[#23824f]",
+};
+
+/** "While doing: AW 1.3 Write down..." as a small pill. A button when it can be changed. */
+export function ForPill({ f, onClick, title, suffix }: { f: NoteFor; onClick?: () => void; title?: string; suffix?: string }) {
+  const text = forText(f) + (suffix ? ` · ${suffix}` : "");
+  const cls = `inline-flex h-[20px] max-w-[280px] min-w-0 items-center gap-[5px] rounded-full px-2 text-[11.5px] font-medium ${FOR_TONE[f.kind]}`;
+  const inner = (
+    <>
+      <i className="h-[6px] w-[6px] shrink-0 rounded-full bg-current" aria-hidden />
+      <span className="truncate">{text}</span>
+    </>
+  );
+  return onClick ? (
+    <button type="button" onClick={onClick} className={`${cls} hover:brightness-95`} title={title ?? `${text}. Tap to change it.`}>
+      {inner}
+    </button>
+  ) : (
+    <span className={cls} title={title ?? text}>
+      {inner}
+    </span>
+  );
+}
+
+/** Change what a saved note was for: the block on when you wrote it, or the last one you'd finished. */
+function FixFor({ note, label, onDone }: { note: Note; label: NoteFor; onDone: () => void }) {
+  const state = useAppState();
+  const at = blocksAt(state, note.created_at);
+  const known = label.kind !== "random" && label.block ? { id: note.block_id ?? note.task_id ?? "", title: label.block } : null;
+  const asPick = (b: Block | null) => (b ? { id: b.task.id, title: b.task.title } : known);
+  const options: { kind: MadeFor; block: { id: string; title: string } | null }[] = [
+    { kind: "random", block: null },
+    { kind: "while", block: asPick(at.on) },
+    { kind: "after", block: asPick(at.done) },
+  ];
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1.5" role="group" aria-label="What it was for">
+      {options.map((o) => {
+        const on = o.kind === label.kind;
+        return (
+          <button
+            key={o.kind}
+            type="button"
+            onClick={() => {
+              updateNote(note.id, forFields(o.kind, o.block));
+              onDone();
+            }}
+            aria-pressed={on}
+            className={`max-w-[300px] truncate rounded-full border px-2.5 py-[3px] text-[12px] ${on ? "border-ink bg-ink text-canvas" : "border-line-strong text-ink-2 hover:bg-hover"}`}
+          >
+            {o.kind === "random" ? "Random" : o.block ? `${MADE_FOR_WORD[o.kind]}: ${o.block.title}` : `${MADE_FOR_WORD[o.kind]} a block`}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export function FeelingChips({ value, onChange }: { value: Feeling | null; onChange: (f: Feeling | null) => void }) {
   return (
@@ -137,7 +202,9 @@ export function NotePost({
   const [text, setText] = useState(note.body);
   const long = !compact && (note.body.split("\n").length > LONG_LINES || note.body.length > 900);
   const [opened, setOpened] = useState(false);
+  const [fixing, setFixing] = useState(false);
   const time = fmtTime(hm(new Date(note.created_at)));
+  const label = noteFor(note, state);
 
   return (
     <article className={`group grid ${compact ? "grid-cols-[26px_minmax(0,1fr)] gap-2.5 py-2.5" : "grid-cols-[32px_minmax(0,1fr)] gap-3 py-3"}`}>
@@ -147,6 +214,7 @@ export function NotePost({
           <b className="text-[13.5px] font-semibold">{who(note)}</b>
           <span className={`${pill} ${TYPE_TONE[note.kind]}`}>{NOTE_TYPE_NAMES[note.kind]}</span>
           <time className="text-[12px] text-muted">{time}</time>
+          {label && <ForPill f={label} onClick={() => setFixing((x) => !x)} />}
           {note.feeling && <span className={`${pill} ${FEELING_TONE[note.feeling]}`}>{FEELINGS.find((f) => f.value === note.feeling)?.label}</span>}
           {space && (
             <button onClick={() => ui.go(spacePlace(space.id, findSection(space, note.section_id)?.id))} className="flex min-w-0 items-center gap-1.5 text-[12px] text-muted hover:text-ink">
@@ -173,6 +241,7 @@ export function NotePost({
             </span>
           )}
         </div>
+        {fixing && label && <FixFor note={note} label={label} onDone={() => setFixing(false)} />}
 
         {editing ? (
           <div className="mt-1.5">
@@ -291,15 +360,26 @@ const PLACEHOLDER: Partial<Record<NoteType, string>> = {
   day: "How was today? A few lines is enough.",
 };
 
+/** The block a pick points at: the one picked, or the one the clock suggests. */
+function pickedBlock(kind: MadeFor, blockId: string | null, c: ReturnType<typeof blockChoices>): Block | null {
+  if (kind === "random") return null;
+  const from = kind === "while" ? c.all : c.done;
+  return from.find((b) => b.task.id === blockId) ?? (kind === "while" ? c.on ?? c.next ?? c.all[0] : c.done[0]) ?? null;
+}
+
+const span = (b: Block) => `${fmtTime(hm(new Date(b.start)))} to ${fmtTime(hm(new Date(b.end)))}`;
+
 export function NoteComposer({
   defaults,
-  types = ["session", "note", "decision", "evidence"],
+  types = ["session", "note"],
   linkTask,
   placeholder,
   autoFocus,
   compact = false,
   onPosted,
   className = "",
+  stamp = "pill",
+  above,
 }: {
   /** Where the note goes: space, project, part. */
   defaults: Omit<NoteDraft, "body">;
@@ -311,7 +391,13 @@ export function NoteComposer({
   compact?: boolean;
   onPosted?: (n: Note) => void;
   className?: string;
+  /** "full": the time and what it's for sit open above the box (the Write a note sheet). "pill": a pill that opens it. */
+  stamp?: "full" | "pill";
+  /** Shown between the stamp and the box (the sheet's Space picker). */
+  above?: React.ReactNode;
 }) {
+  const state = useAppState();
+  const now = useNow();
   const [type, setType] = useState<NoteType>(types[0]);
   const [body, setBody] = useState("");
   const [title, setTitle] = useState("");
@@ -319,13 +405,23 @@ export function NoteComposer({
   const [images, setImages] = useState<NoteImage[]>([]);
   const [linked, setLinked] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // What it's for: null follows the clock; a tap pins it.
+  const [forPick, setForPick] = useState<{ kind: MadeFor; blockId: string | null } | null>(null);
+  const [stampOpen, setStampOpen] = useState(stamp === "full");
   const file = useRef<HTMLInputElement>(null);
+  const choices = blockChoices(state, now);
+  const auto = autoFor(choices.on);
+  const forKind = forPick?.kind ?? auto.kind;
+  const forBlock = forPick ? pickedBlock(forPick.kind, forPick.blockId, choices) : auto.block;
 
   const canPost = !!body.trim() || images.length > 0 || (type === "decision" && !!title.trim()) || (!!feeling && (type === "session" || type === "day"));
 
   const post = () => {
     if (!canPost) return;
     const task = linked ? linkTask : undefined;
+    // The clock is read again at Post: a box left open past the end of a block saves what's true now.
+    const live = blockChoices(state, Date.now());
+    const saved = forPick ? { kind: forPick.kind, block: pickedBlock(forPick.kind, forPick.blockId, live) } : autoFor(live.on);
     const n = addNote({
       ...defaults,
       kind: type,
@@ -337,11 +433,14 @@ export function NoteComposer({
       project_id: defaults.project_id ?? task?.projectId ?? null,
       part_id: defaults.part_id ?? (task && (!defaults.project_id || defaults.project_id === task.projectId) ? task.featureId ?? null : null),
       space_id: defaults.space_id ?? task?.listId ?? null,
+      ...forFields(saved.kind, saved.block && { id: saved.block.task.id, title: saved.block.task.title }),
     });
     setBody("");
     setTitle("");
     setFeeling(null);
     setImages([]);
+    setForPick(null);
+    setStampOpen(stamp === "full");
     onPosted?.(n);
   };
 
@@ -356,98 +455,167 @@ export function NoteComposer({
     }
   };
 
-  return (
-    <div className={`rounded-[var(--radius-lg)] border border-line-strong bg-surface shadow-[0_4px_16px_rgba(14,26,43,0.05)] ${className}`}>
-      {type === "decision" && (
-        <input
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="The decision, in a few words"
-          className="w-full rounded-t-[var(--radius-lg)] border-b border-line bg-transparent px-3.5 pb-2 pt-3 text-[14px] font-semibold outline-none placeholder:font-normal placeholder:text-muted"
-        />
-      )}
-      <textarea
-        value={body}
-        onChange={(e) => setBody(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-            e.preventDefault();
-            post();
-          }
-        }}
-        onPaste={(e) => {
-          const pics = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
-          if (pics.length) {
-            e.preventDefault();
-            const dt = new DataTransfer();
-            pics.forEach((f) => dt.items.add(f));
-            void pick(dt.files);
-          }
-        }}
-        autoFocus={autoFocus}
-        rows={compact ? 2 : 3}
-        placeholder={placeholder ?? PLACEHOLDER[type]}
-        className="block w-full resize-none bg-transparent px-3.5 py-3 text-[14px] leading-[21px] outline-none placeholder:text-muted"
-      />
-      {images.length > 0 && (
-        <div className="flex flex-wrap gap-2 px-3.5 pb-2">
-          {images.map((img, i) => (
-            <span key={i} className="relative">
-              <img src={img.local} alt="" className="h-16 w-auto rounded-[var(--radius-sm)] border border-line object-cover" />
-              <button
-                onClick={() => setImages((xs) => xs.filter((_, j) => j !== i))}
-                className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-ink text-canvas"
-                aria-label="Take the picture off"
-              >
-                <Icon name="x" size={11} />
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
-      {(type === "session" || type === "day") && (
-        <div className="px-3.5 pb-2.5">
-          <FeelingChips value={feeling} onChange={setFeeling} />
-        </div>
-      )}
-      {error && <p className="px-3.5 pb-2 text-[12.5px] text-danger">{error}</p>}
-      <div className="flex flex-wrap items-center gap-1.5 border-t border-line px-2.5 py-2">
-        {types.length > 1 &&
-          types.map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setType(t)}
-              aria-pressed={type === t}
-              className={`rounded-full px-2.5 py-[3px] text-[12px] font-medium transition-colors ${type === t ? "bg-ink text-canvas" : "bg-sunken text-muted hover:text-ink"}`}
-            >
-              {NOTE_TYPE_NAMES[t]}
-            </button>
-          ))}
-        <span className="flex-1" />
-        {linkTask && (
-          <button
-            type="button"
-            onClick={() => setLinked(!linked)}
-            title={linked ? "Linked to the block on now. Tap to unlink." : "Tap to link it to the block on now."}
-            className={`flex max-w-[220px] items-center gap-1.5 rounded-[var(--radius-sm)] border px-2 py-[3px] text-[12px] ${linked ? "border-line text-ink-2" : "border-dashed border-line text-muted line-through"}`}
-          >
-            <Icon name="link" size={12} />
-            <span className="truncate">{linkTask.title}</span>
+  const why = forPick
+    ? null
+    : auto.block
+      ? `Picked from the clock: ${auto.block.task.title} is on now, so it's While doing.`
+      : `Picked from the clock: nothing is on at ${fmtTime(hm(new Date(now)))}, so it's Random.`;
+
+  const stampBox = stampOpen && (
+    <div className="mb-2 rounded-[12px] border border-dashed border-[color-mix(in_srgb,var(--accent)_45%,transparent)] bg-[color-mix(in_srgb,var(--accent)_4%,var(--surface))] px-3 py-2.5">
+      <div className="flex items-center gap-2 text-[13px]">
+        <Icon name="clock" size={15} className="shrink-0 text-muted" />
+        <b className="font-semibold">{stampLabel(now)}</b>
+        <span className="text-muted">saved with the note</span>
+        {stamp === "pill" && (
+          <button type="button" onClick={() => setStampOpen(false)} className="ml-auto rounded-[var(--radius-sm)] p-1 text-muted hover:bg-hover hover:text-ink" aria-label="Close what it's for">
+            <Icon name="x" size={13} />
           </button>
         )}
-        <input ref={file} type="file" accept="image/*" multiple className="hidden" onChange={(e) => (void pick(e.target.files), (e.target.value = ""))} />
-        <button type="button" onClick={() => file.current?.click()} className="rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink" aria-label="Add a picture" title="Add a picture (or paste one)">
-          <Icon name="image" size={17} />
-        </button>
-        <button
-          type="button"
-          onClick={post}
-          disabled={!canPost}
-          className="rounded-[var(--radius-sm)] bg-accent px-3 py-[5px] text-[12.5px] font-semibold text-accent-ink transition disabled:opacity-40"
-        >
-          Post
-        </button>
+      </div>
+      <div className="mb-1.5 mt-2.5 text-[12px] text-muted">What it&apos;s for</div>
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="What it's for">
+        {(["random", "while", "after"] as MadeFor[]).map((k) => (
+          <button
+            key={k}
+            type="button"
+            disabled={k === "while" ? !choices.all.length : k === "after" ? !choices.done.length : false}
+            onClick={() => setForPick({ kind: k, blockId: forKind === k ? forBlock?.task.id ?? null : null })}
+            aria-pressed={forKind === k}
+            className={`h-[30px] rounded-full border px-[11px] text-[12.5px] transition-colors disabled:opacity-40 ${
+              forKind === k ? "border-ink bg-ink text-canvas" : "border-line-strong bg-surface text-ink-2 hover:text-ink"
+            }`}
+          >
+            {k === "random" ? "Random" : `${MADE_FOR_WORD[k]} a block`}
+          </button>
+        ))}
+        {forKind !== "random" && (forKind === "while" ? choices.all : choices.done).length > 0 && (
+          <select
+            aria-label="Which block"
+            value={forBlock?.task.id ?? ""}
+            onChange={(e) => setForPick({ kind: forKind, blockId: e.target.value })}
+            className="h-[30px] min-w-0 max-w-full rounded-full border border-line-strong bg-surface px-2 text-[12.5px] text-ink"
+          >
+            {(forKind === "while" ? choices.all : choices.done).map((b) => (
+              <option key={b.task.id} value={b.task.id}>
+                {b.task.title} · {span(b)}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      {why && (
+        <p className="mt-2 text-[12px] leading-[1.45] text-muted">
+          {why} What you write in the &quot;Did you do it?&quot; check is After finishing. One tap changes it.
+        </p>
+      )}
+    </div>
+  );
+
+  return (
+    <div className={className}>
+      {stampBox}
+      {above}
+      <div className="rounded-[var(--radius-lg)] border border-line-strong bg-surface shadow-[0_4px_16px_rgba(14,26,43,0.05)]">
+        {type === "decision" && (
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="The decision, in a few words"
+            className="w-full rounded-t-[var(--radius-lg)] border-b border-line bg-transparent px-3.5 pb-2 pt-3 text-[14px] font-semibold outline-none placeholder:font-normal placeholder:text-muted"
+          />
+        )}
+        <textarea
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              post();
+            }
+          }}
+          onPaste={(e) => {
+            const pics = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+            if (pics.length) {
+              e.preventDefault();
+              const dt = new DataTransfer();
+              pics.forEach((f) => dt.items.add(f));
+              void pick(dt.files);
+            }
+          }}
+          autoFocus={autoFocus}
+          rows={compact ? 2 : 3}
+          placeholder={placeholder ?? PLACEHOLDER[type]}
+          className="block w-full resize-none bg-transparent px-3.5 py-3 text-[14px] leading-[21px] outline-none placeholder:text-muted"
+        />
+        {images.length > 0 && (
+          <div className="flex flex-wrap gap-2 px-3.5 pb-2">
+            {images.map((img, i) => (
+              <span key={i} className="relative">
+                <img src={img.local} alt="" className="h-16 w-auto rounded-[var(--radius-sm)] border border-line object-cover" />
+                <button
+                  onClick={() => setImages((xs) => xs.filter((_, j) => j !== i))}
+                  className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-ink text-canvas"
+                  aria-label="Take the picture off"
+                >
+                  <Icon name="x" size={11} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        {(type === "session" || type === "day") && (
+          <div className="px-3.5 pb-2.5">
+            <FeelingChips value={feeling} onChange={setFeeling} />
+          </div>
+        )}
+        {error && <p className="px-3.5 pb-2 text-[12.5px] text-danger">{error}</p>}
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-line px-2.5 py-2">
+          {types.length > 1 &&
+            types.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setType(t)}
+                aria-pressed={type === t}
+                className={`rounded-full px-2.5 py-[3px] text-[12px] font-medium transition-colors ${type === t ? "bg-ink text-canvas" : "bg-sunken text-muted hover:text-ink"}`}
+              >
+                {NOTE_TYPE_NAMES[t]}
+              </button>
+            ))}
+          <span className="flex-1" />
+          {stamp === "pill" && (
+            <ForPill
+              f={{ kind: forKind, block: null }}
+              suffix={fmtTime(hm(new Date(now)))}
+              onClick={() => setStampOpen((o) => !o)}
+              title={`${forBlock ? `${MADE_FOR_WORD[forKind]}: ${forBlock.task.title}` : MADE_FOR_WORD[forKind]}. Saved with the time. Tap to change it.`}
+            />
+          )}
+          {linkTask && (
+            <button
+              type="button"
+              onClick={() => setLinked(!linked)}
+              title={linked ? "Linked to the block on now. Tap to unlink." : "Tap to link it to the block on now."}
+              className={`flex max-w-[220px] items-center gap-1.5 rounded-[var(--radius-sm)] border px-2 py-[3px] text-[12px] ${linked ? "border-line text-ink-2" : "border-dashed border-line text-muted line-through"}`}
+            >
+              <Icon name="link" size={12} />
+              <span className="truncate">{linkTask.title}</span>
+            </button>
+          )}
+          <input ref={file} type="file" accept="image/*" multiple className="hidden" onChange={(e) => (void pick(e.target.files), (e.target.value = ""))} />
+          <button type="button" onClick={() => file.current?.click()} className="rounded-[var(--radius-sm)] p-1.5 text-muted hover:bg-hover hover:text-ink" aria-label="Add a picture" title="Add a picture (or paste one)">
+            <Icon name="image" size={17} />
+          </button>
+          <button
+            type="button"
+            onClick={post}
+            disabled={!canPost}
+            className="rounded-[var(--radius-sm)] bg-accent px-3 py-[5px] text-[12.5px] font-semibold text-accent-ink transition disabled:opacity-40"
+          >
+            Post
+          </button>
+        </div>
       </div>
     </div>
   );

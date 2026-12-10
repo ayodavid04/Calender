@@ -393,31 +393,34 @@ function Planner() {
         {!modal && !pendingCheckin && !drawer && tonightDue && <TonightSheet onClose={() => setTonightAsked(day)} />}
         {modal?.type === "note" && (
           <Sheet title="Write a note" onClose={close} width="md:max-w-[600px]">
-            <label className="mb-3 flex items-center gap-2 text-[13px] text-muted">
-              Space
-              <select
-                value={noteSpace ?? ""}
-                onChange={(e) => setNoteSpace(e.target.value || null)}
-                className="rounded-[var(--radius-sm)] border border-line-strong bg-surface px-2 py-1 text-[13px] text-ink"
-              >
-                <option value="">None (journal only)</option>
-                {[...state.lists].sort((a, b) => a.order - b.order).flatMap((l) => [
-                  <option key={l.id} value={l.id}>{l.name}</option>,
-                  ...flatSections(l.sections ?? []).map(({ section, depth }) => (
-                    <option key={section.id} value={`${l.id}/${section.id}`}>
-                      {"   ".repeat(depth + 1)}
-                      {section.name}
-                    </option>
-                  )),
-                ])}
-              </select>
-            </label>
             <NoteComposer
               key={noteSpace ?? "none"}
               autoFocus
+              stamp="full"
               defaults={{ space_id: noteSpace?.split("/")[0] ?? null, section_id: noteSpace?.split("/")[1] ?? null }}
               linkTask={noteTask}
               onPosted={close}
+              above={
+                <label className="mb-3 flex items-center gap-2 text-[13px] text-muted">
+                  Space
+                  <select
+                    value={noteSpace ?? ""}
+                    onChange={(e) => setNoteSpace(e.target.value || null)}
+                    className="rounded-[var(--radius-sm)] border border-line-strong bg-surface px-2 py-1 text-[13px] text-ink"
+                  >
+                    <option value="">None (journal only)</option>
+                    {[...state.lists].sort((a, b) => a.order - b.order).flatMap((l) => [
+                      <option key={l.id} value={l.id}>{l.name}</option>,
+                      ...flatSections(l.sections ?? []).map(({ section, depth }) => (
+                        <option key={section.id} value={`${l.id}/${section.id}`}>
+                          {"   ".repeat(depth + 1)}
+                          {section.name}
+                        </option>
+                      )),
+                    ])}
+                  </select>
+                </label>
+              }
             />
           </Sheet>
         )}

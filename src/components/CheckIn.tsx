@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { moveLater, setStatus, useAppState } from "@/lib/store";
 import { addMinutes, fmtDay, fmtTime } from "@/lib/dates";
+import { forFields } from "@/lib/madeFor";
 import { addNote, type Feeling } from "@/lib/notes";
 import { Icon } from "./Icon";
 import { FeelingChips } from "./Notes";
@@ -34,6 +35,8 @@ export function CheckIn({ taskId, onClose }: { taskId: string; onClose: () => vo
       space_id: task.listId,
       project_id: task.projectId ?? null,
       part_id: task.featureId ?? null,
+      // Written in the check after a block: After finishing it.
+      ...forFields("after", { id: task.id, title: task.title }),
     });
   };
   const answer = (act: () => void) => {

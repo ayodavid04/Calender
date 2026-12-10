@@ -14,15 +14,17 @@ import { NoteComposer, NoteFeed } from "./Notes";
 import { TaskList } from "./TaskList";
 import { useNow, usePref, useUI } from "./ui";
 
-type Tab = "all" | "session" | "decision" | "evidence" | "pictures" | "todos" | "brain";
+type Tab = "all" | "session" | "claude" | "pictures" | "todos" | "brain";
 
 const TABS: { value: Tab; label: string; filter: Omit<NoteFilter, "space"> }[] = [
   { value: "all", label: "Everything", filter: {} },
   { value: "session", label: "Sessions", filter: { types: ["session", "day"] } },
-  { value: "decision", label: "Decisions", filter: { types: ["decision"] } },
-  { value: "evidence", label: "Evidence", filter: { types: ["evidence"] } },
+  // Decisions, evidence and agent notes: Claude and the agents write these, you don't.
+  { value: "claude", label: "From Claude", filter: { fromClaude: true } },
   { value: "pictures", label: "Pictures", filter: { withPictures: true } },
 ];
+/** Tabs this space used to have, kept in your saved pick from before 10 Dec 2026. */
+const OLD_TABS: Record<string, Tab> = { decision: "claude", evidence: "claude" };
 
 /**
  * A space: what a list became. A feed where you (and Claude, and later agents) write how sessions went,
@@ -37,7 +39,8 @@ export function SpaceView({ listId, sectionId = null, onMenu, onPick }: { listId
   const [savedTab, setSavedTab] = usePref<Tab>(`spaceTab`, "all");
   // The Brain tab lasts while you're in this space: opening a space from the sidebar shows its notes, not the picture.
   const [brainOf, setBrainOf] = useState<string | null>(null);
-  const tab: Tab = brainOf === listId ? "brain" : savedTab === "brain" ? "all" : savedTab;
+  const kept = OLD_TABS[savedTab] ?? savedTab;
+  const tab: Tab = brainOf === listId ? "brain" : kept === "brain" ? "all" : kept;
   const setTab = (t: Tab) => {
     if (t === "brain") setBrainOf(listId);
     else {
@@ -169,6 +172,8 @@ export function SpaceView({ listId, sectionId = null, onMenu, onPick }: { listId
                           <br />
                           After a session, say how it went in the box below.
                         </>
+                      ) : tab === "claude" ? (
+                        "Nothing from Claude or the agents here yet."
                       ) : (
                         "Nothing here yet."
                       )
@@ -183,7 +188,6 @@ export function SpaceView({ listId, sectionId = null, onMenu, onPick }: { listId
                 className="mx-auto max-w-[820px]"
                 defaults={{ space_id: listId, section_id: section }}
                 linkTask={target}
-                types={tab === "decision" ? ["decision", "session", "note", "evidence"] : tab === "evidence" ? ["evidence", "session", "note", "decision"] : undefined}
               />
             </div>
           </>

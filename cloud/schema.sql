@@ -45,7 +45,10 @@ create table if not exists notes (
   images text not null default '[]',
   created_at text not null,
   updated_at text not null,
-  deleted_at text
+  deleted_at text,
+  -- What it was for: random, while (doing a block) or after (finishing one), and that block. Added 10 Dec 2026,
+  -- see migrations/0001-note-made-for.sql for databases made before then.
+  made_for text, block_id text, block_title text
 );
 create index if not exists notes_pull on notes (user_id, updated_at);
 

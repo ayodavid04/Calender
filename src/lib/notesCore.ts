@@ -5,6 +5,13 @@
 
 export type NoteType = "note" | "session" | "decision" | "evidence" | "agent" | "day";
 export type Feeling = "good" | "okay" | "stuck" | "drained";
+/** What a note of yours was for: written during a block, after finishing one, or neither. */
+export type MadeFor = "random" | "while" | "after";
+
+export const MADE_FOR_WORD: Record<MadeFor, string> = { random: "Random", while: "While doing", after: "After finishing" };
+
+/** The kinds Claude and the agents write. Your own note box doesn't offer them. */
+export const CLAUDE_KINDS: NoteType[] = ["decision", "evidence", "agent"];
 
 export interface NoteImage {
   /** Where it is in the private "notes" bucket. Empty until uploaded. */
@@ -40,6 +47,11 @@ export interface Note {
   /** The day an end-of-day entry is about. */
   day: string | null;
   images: NoteImage[];
+  /** What it was for, set when it's saved. Notes from before 10 Dec 2026 have none. */
+  made_for?: MadeFor | null;
+  /** The block it was written during or after, and its title then (blocks get cleared out, the label stays). */
+  block_id?: string | null;
+  block_title?: string | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -83,6 +95,8 @@ export interface NoteFilter {
   types?: NoteType[];
   author?: "me" | "agents";
   withPictures?: boolean;
+  /** What Claude and the agents wrote: their notes, decisions and evidence. */
+  fromClaude?: boolean;
 }
 
 /** The notes that match, in the order given. */
@@ -95,7 +109,8 @@ export function filterNotes(notes: Note[], f: NoteFilter): Note[] {
       (f.part === undefined || n.part_id === f.part) &&
       (!f.types || f.types.includes(n.kind)) &&
       (!f.author || (f.author === "me" ? n.author === "me" : n.author !== "me")) &&
-      (!f.withPictures || n.images.length > 0),
+      (!f.withPictures || n.images.length > 0) &&
+      (!f.fromClaude || n.author !== "me" || CLAUDE_KINDS.includes(n.kind)),
   );
 }
 

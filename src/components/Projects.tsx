@@ -358,7 +358,7 @@ function PartsBar({ project, tasks, shown, onPick }: { project: Project; tasks: 
   );
 }
 
-type NotesTab = "part" | "all" | "decision";
+type NotesTab = "part" | "all" | "claude";
 
 /** The project's notes beside its board: the part you're looking at, or all of them. Write one at the bottom. */
 function ProjectNotes({
@@ -383,9 +383,9 @@ function ProjectNotes({
   const mine = useMemo(() => filterNotes(notes, { project: project.id }), [notes, project.id]);
   const [picked, setPicked] = useState<NotesTab>("part");
   const tab: NotesTab = picked === "part" && !part ? "all" : picked;
-  const shown = tab === "part" ? filterNotes(mine, { part }) : tab === "decision" ? filterNotes(mine, { types: ["decision"] }) : mine;
+  const shown = tab === "part" ? filterNotes(mine, { part }) : tab === "claude" ? filterNotes(mine, { fromClaude: true }) : mine;
   const partTitle = part ? project.features.find((f) => f.id === part)?.title : undefined;
-  const decisions = mine.filter((n) => n.kind === "decision").length;
+  const fromClaude = filterNotes(mine, { fromClaude: true }).length;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -405,7 +405,7 @@ function ProjectNotes({
           {([
             ...(part ? [{ value: "part", label: "This part" }] : []),
             { value: "all", label: `All ${mine.length || ""}` },
-            { value: "decision", label: `Decisions ${decisions || ""}` },
+            { value: "claude", label: `From Claude ${fromClaude || ""}` },
           ] as { value: NotesTab; label: string }[]).map((t) => (
             <button
               key={t.value}
@@ -459,7 +459,7 @@ function ProjectNotes({
           compact
           defaults={{ project_id: project.id, part_id: part, space_id: project.listId }}
           linkTask={writeTask}
-          types={["note", "decision", "evidence", "session"]}
+          types={["note", "session"]}
           placeholder={partTitle ? `Note on ${partTitle}...` : "Note on this project..."}
         />
       </div>
@@ -524,7 +524,7 @@ function ByTask({ notes, tasks, order, compact, empty }: { notes: Note[]; tasks:
   );
 }
 
-type FullShow = "all" | "decision" | "evidence" | "session" | "claude" | `part:${string}`;
+type FullShow = "all" | "session" | "claude" | `part:${string}`;
 
 /** The notes opened out: pick by kind or by part, read them at full size, and see how they land in the repo. */
 function ProjectNotesFull({ project, linkTask, onBack, onMenu }: { project: Project; linkTask?: Task; onBack: () => void; onMenu: () => void }) {
@@ -536,13 +536,11 @@ function ProjectNotesFull({ project, linkTask, onBack, onMenu }: { project: Proj
   const shown =
     show === "all"
       ? mine
-      : show === "decision" || show === "evidence"
-        ? filterNotes(mine, { types: [show] })
-        : show === "session"
-          ? filterNotes(mine, { types: ["session"], author: "me" })
-          : show === "claude"
-            ? filterNotes(mine, { author: "agents" })
-            : filterNotes(mine, { part: part ?? null });
+      : show === "session"
+        ? filterNotes(mine, { types: ["session"], author: "me" })
+        : show === "claude"
+          ? filterNotes(mine, { fromClaude: true })
+          : filterNotes(mine, { part: part ?? null });
   const count = (f: Parameters<typeof filterNotes>[1]) => filterNotes(mine, f).length;
   const folderName = project.folder?.split(/[\\/]/).filter(Boolean).pop();
 
@@ -567,10 +565,8 @@ function ProjectNotesFull({ project, linkTask, onBack, onMenu }: { project: Proj
         </button>
         <p className="mb-1 px-1 text-[12px] font-medium text-muted">Show</p>
         {row("all", "All notes", mine.length)}
-        {row("decision", "Decisions", count({ types: ["decision"] }))}
-        {row("evidence", "Evidence", count({ types: ["evidence"] }))}
         {row("session", "Your sessions", count({ types: ["session"], author: "me" }))}
-        {row("claude", "Claude and agents", count({ author: "agents" }))}
+        {row("claude", "From Claude", count({ fromClaude: true }))}
         <p className="mb-1 mt-4 px-1 text-[12px] font-medium text-muted">By part</p>
         {project.features.map((f) => row(`part:${f.id}`, f.title, count({ part: f.id })))}
         {row("part:", "Not in a part", count({ part: null }))}
@@ -594,7 +590,7 @@ function ProjectNotesFull({ project, linkTask, onBack, onMenu }: { project: Proj
             className="mx-auto max-w-[760px]"
             defaults={{ project_id: project.id, part_id: part ?? null, space_id: project.listId }}
             linkTask={linkTask}
-            types={show === "decision" ? ["decision", "note", "evidence", "session"] : show === "evidence" ? ["evidence", "note", "decision", "session"] : ["note", "decision", "evidence", "session"]}
+            types={["note", "session"]}
           />
         </div>
       </div>

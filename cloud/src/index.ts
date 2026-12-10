@@ -23,7 +23,7 @@ const KINDS = new Set(["task", "client", "project", "deleted", "meta"]);
 const MAX_PULL = 1000;
 const MAX_CHANGES = 300;
 const NOTE_COLS =
-  "id, space_id, section_id, project_id, part_id, task_id, author, kind, title, body, tidy, feeling, day, images, created_at, updated_at, deleted_at";
+  "id, space_id, section_id, project_id, part_id, task_id, author, kind, title, body, tidy, feeling, day, images, made_for, block_id, block_title, created_at, updated_at, deleted_at";
 const THREAD_COLS = "id, channel, account_id, external_user_id, name, username, status, client_id, last_message_at, last_direction, last_text, updated_at";
 const MESSAGE_COLS = "id, thread_id, mid, direction, text, attachments, sent_at, created_at";
 
@@ -161,6 +161,9 @@ async function pullNotes(env: Env, userId: string, since: string | null) {
   return results.map((r) => ({ ...r, images: JSON.parse((r.images as string) || "[]") }));
 }
 
+/** What a note was for: one of three words, or nothing (Claude's and the agents' notes, and notes from before 10 Dec 2026). */
+const madeFor = (v: unknown) => (v === "random" || v === "while" || v === "after" ? v : null);
+
 async function saveNote(env: Env, userId: string, n: Row) {
   if (typeof n.id !== "string") throw new Error("note needs an id");
   // Server time, a little after anything already stored, so pulls by updated_at never skip one.
@@ -169,14 +172,16 @@ async function saveNote(env: Env, userId: string, n: Row) {
   if (last?.m && last.m >= at) at = new Date(Date.parse(last.m) + 1).toISOString();
   const s = (k: string) => (n[k] == null ? null : String(n[k]));
   await env.DB.prepare(
-    `insert into notes (id, user_id, space_id, section_id, project_id, part_id, task_id, author, kind, title, body, tidy, feeling, day, images, created_at, updated_at, deleted_at)
-     values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+    `insert into notes (id, user_id, space_id, section_id, project_id, part_id, task_id, author, kind, title, body, tidy, feeling, day, images, created_at, updated_at, deleted_at, made_for, block_id, block_title)
+     values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
      on conflict (id) do update set space_id = ?3, section_id = ?4, project_id = ?5, part_id = ?6, task_id = ?7, author = ?8, kind = ?9,
-       title = ?10, body = ?11, tidy = ?12, feeling = ?13, day = ?14, images = ?15, updated_at = ?17, deleted_at = ?18
+       title = ?10, body = ?11, tidy = ?12, feeling = ?13, day = ?14, images = ?15, updated_at = ?17, deleted_at = ?18,
+       made_for = ?19, block_id = ?20, block_title = ?21
      where notes.user_id = ?2`,
   )
     .bind(n.id, userId, s("space_id"), s("section_id"), s("project_id"), s("part_id"), s("task_id"), s("author") ?? "me", s("kind") ?? "note", s("title"),
-      s("body") ?? "", s("tidy"), s("feeling"), s("day"), JSON.stringify(n.images ?? []), s("created_at") ?? at, at, s("deleted_at"))
+      s("body") ?? "", s("tidy"), s("feeling"), s("day"), JSON.stringify(n.images ?? []), s("created_at") ?? at, at, s("deleted_at"),
+      madeFor(n.made_for), s("block_id"), s("block_title"))
     .run();
   return { updated_at: at };
 }
