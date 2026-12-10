@@ -1,9 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { addTask, deleteTask, findTime, moveLater, newTask, placed, setStatus, toggleDone, updateTask, useAppState, uid } from "@/lib/store";
+import { addTask, deleteTask, findTime, moveLater, newTask, normaliseWaiting, placed, setStatus, toggleDone, updateTask, useAppState, uid } from "@/lib/store";
+import { useTaskHistory } from "@/lib/history";
+import { buildTimeline, pastDeadline, whenText } from "@/lib/historyCore";
+import { waitingHint } from "@/lib/waiting";
 import { addMinutes, fmtDuration, fmtTime, toDate, todayYmd } from "@/lib/dates";
-import type { ChecklistItem, Priority, Task } from "@/lib/types";
+import type { ChecklistItem, Priority, Task, WaitOn, Waiting } from "@/lib/types";
 import { Field, Segmented, Sheet, ghostButton, inputClass, outlineButton, primaryButton } from "./Sheet";
 import { startFocus } from "./Focus";
 import { Icon } from "./Icon";
@@ -48,13 +51,17 @@ export function TaskEditor({ taskId, draft, onClose }: { taskId?: string; draft?
       .filter(Boolean);
     const time = mode === "pick" ? form.time : null;
     const day = mode === "auto" ? null : time && !form.day ? todayYmd() : form.day;
-    const final: Task = { ...form, title, tags, day, time: day ? time : null };
+    // Waiting on someone takes a flexible task off the calendar: auto-move leaves it alone until it's free.
+    const keep = form.waiting && !form.routineId && !(form.waiting.on === "task" && !form.waiting.taskId);
+    const waiting = keep ? normaliseWaiting(existing ?? form, form.waiting!) : null;
+    const offCalendar = !!waiting && form.kind === "flexible";
+    const final: Task = { ...form, title, tags, day: offCalendar ? null : day, time: offCalendar || !day ? null : time, waiting, ...(offCalendar ? { issue: null } : {}) };
     // A new time means its constant reminders should start again.
     if (existing && (existing.day !== final.day || existing.time !== final.time)) final.ackAt = null;
     if (existing) updateTask(existing.id, final);
     else addTask(final);
 
-    if (final.status === "todo") {
+    if (final.status === "todo" && !offCalendar) {
       if (mode === "auto") findTime(final.id);
       else if (final.day && final.time) {
         const changedSlot =
@@ -69,7 +76,8 @@ export function TaskEditor({ taskId, draft, onClose }: { taskId?: string; draft?
     onClose();
   };
 
-  const timedFlexible = !!existing && existing.status === "todo" && existing.kind === "flexible" && !!existing.day && !!existing.time;
+  const offCal = !!form.waiting && !isEvent && !routine;
+  const timedFlexible = !offCal && !!existing && existing.status === "todo" && existing.kind === "flexible" && !!existing.day && !!existing.time;
   const missed = timedFlexible && toDate(existing.day!, existing.time).getTime() + existing.duration * 60000 < now;
   const durations = DURATIONS.includes(form.duration) ? DURATIONS : [...DURATIONS, form.duration].sort((a, b) => a - b);
   const canSave = !!form.title.trim() && (!isEvent || (!!form.day && !!form.time));
@@ -123,7 +131,7 @@ export function TaskEditor({ taskId, draft, onClose }: { taskId?: string; draft?
       <div className="flex-1" />
       <button className={ghostButton} onClick={onClose}>Cancel</button>
       <button className={primaryButton} onClick={save} disabled={!canSave}>
-        {isEvent ? "Add event" : mode === "auto" ? "Add and find a time" : "Add task"}
+        {isEvent ? "Add event" : mode === "auto" && !offCal ? "Add and find a time" : "Add task"}
       </button>
     </>
   );
@@ -216,11 +224,13 @@ export function TaskEditor({ taskId, draft, onClose }: { taskId?: string; draft?
           </button>
         )}
 
+        {!routine && <WaitingField form={form} set={set} />}
+
         {isEvent ? (
           <EventTimes form={form} set={set} />
         ) : (
           <>
-            {!routine && (
+            {!routine && !offCal && (
               <Field label="When">
                 <Segmented
                   className="w-full"
@@ -242,7 +252,7 @@ export function TaskEditor({ taskId, draft, onClose }: { taskId?: string; draft?
             )}
 
             <div className="grid grid-cols-2 gap-x-3">
-              {mode === "pick" && (
+              {mode === "pick" && !offCal && (
                 <>
                   <Field label="Date">
                     <input type="date" className={inputClass} value={form.day ?? ""} onChange={(e) => set({ day: e.target.value || null })} />
@@ -252,12 +262,12 @@ export function TaskEditor({ taskId, draft, onClose }: { taskId?: string; draft?
                   </Field>
                 </>
               )}
-              {mode === "none" && (
+              {mode === "none" && !offCal && (
                 <Field label="Day (optional)">
                   <input type="date" className={inputClass} value={form.day ?? ""} onChange={(e) => set({ day: e.target.value || null })} />
                 </Field>
               )}
-              {mode !== "none" && (
+              {mode !== "none" && !offCal && (
                 <Field label="How long">
                   <select className={inputClass} value={form.duration} onChange={(e) => set({ duration: Number(e.target.value) })}>
                     {durations.map((d) => <option key={d} value={d}>{fmtDuration(d)}</option>)}
@@ -292,7 +302,7 @@ export function TaskEditor({ taskId, draft, onClose }: { taskId?: string; draft?
           </>
         )}
 
-        {mode !== "none" && (
+        {mode !== "none" && !offCal && (
           <Field label="Remind me">
             <ReminderChips
               value={form.reminders ?? (routine ? state.settings.routineReminders : isEvent ? state.settings.eventReminders : state.settings.reminders)}
@@ -348,6 +358,7 @@ export function TaskEditor({ taskId, draft, onClose }: { taskId?: string; draft?
           </div>
         )}
         {!routine && <ProjectFields form={form} set={set} />}
+        {existing && <TaskHistory task={existing} />}
         <button type="submit" hidden />
       </form>
     </Sheet>
@@ -544,6 +555,130 @@ function BlockTodos({ listId }: { listId: string }) {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+const CHASE_DAYS = [2, 3, 5, 7, 14];
+
+/** What it's waiting on: nobody, a person (with a chase date), another task, or your yes. */
+function WaitingField({ form, set }: { form: Task; set: (p: Partial<Task>) => void }) {
+  const state = useAppState();
+  const now = useNow();
+  const today = todayYmd(new Date(now));
+  const w = form.waiting ?? null;
+  const since = w?.since ?? new Date(now).toISOString();
+  const pick = (on: WaitOn | "none") => {
+    if (on === "none") return set({ waiting: null });
+    if (on === w?.on) return;
+    const base: Waiting = { on, since };
+    if (on === "person") set({ waiting: { ...base, who: "", chaseDays: 5 } });
+    else if (on === "task") set({ waiting: { ...base, taskId: null } });
+    else set({ waiting: base });
+  };
+  const change = (patch: Partial<Waiting>) => w && set({ waiting: { ...w, ...patch } });
+
+  // Tasks it could wait for: open ones, the same project's and list's first, never routine slots.
+  const choices =
+    w?.on === "task"
+      ? state.tasks
+          .filter((t) => t.id !== form.id && t.status === "todo" && !t.routineId && t.waiting?.taskId !== form.id && t.title.trim())
+          .sort(
+            (a, b) =>
+              Number(b.projectId === form.projectId && !!form.projectId) - Number(a.projectId === form.projectId && !!form.projectId) ||
+              Number(b.listId === form.listId) - Number(a.listId === form.listId) ||
+              a.title.localeCompare(b.title),
+          )
+          .slice(0, 80)
+      : [];
+  const blocker = w?.taskId ? state.tasks.find((t) => t.id === w.taskId) : undefined;
+
+  return (
+    <Field label="Waiting on">
+      <Segmented
+        className="w-full"
+        value={w?.on ?? "none"}
+        onChange={pick}
+        options={[
+          { value: "none", label: "Not waiting" },
+          { value: "person", label: "Someone" },
+          { value: "task", label: "Another task" },
+          { value: "me", label: "My yes" },
+        ]}
+      />
+      {w?.on === "person" && (
+        <div className="mt-2.5 grid grid-cols-2 gap-x-3">
+          <input className={inputClass} placeholder="Who? e.g. Nestor" value={w.who ?? ""} onChange={(e) => change({ who: e.target.value })} />
+          <select className={inputClass} value={w.chaseDays ?? ""} onChange={(e) => change({ chaseDays: e.target.value ? Number(e.target.value) : null })}>
+            {CHASE_DAYS.map((d) => <option key={d} value={d}>Chase after {d} days</option>)}
+            <option value="">Don&apos;t chase</option>
+          </select>
+        </div>
+      )}
+      {w?.on === "task" && (
+        <select className={`${inputClass} mt-2.5`} value={w.taskId ?? ""} onChange={(e) => change({ taskId: e.target.value || null })}>
+          <option value="">Pick the task it waits for</option>
+          {blocker && !choices.includes(blocker) && <option value={blocker.id}>{blocker.title}</option>}
+          {choices.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+        </select>
+      )}
+      {w && <p className="mt-2 text-[12px] leading-relaxed text-muted">{waitingHint(w, today, blocker?.title)}</p>}
+    </Field>
+  );
+}
+
+const APP_WHO = new Set(["Auto-move", "Planner"]);
+
+/** Who changed what and when, and why it moved. Long quiet spells show as "Nothing changed for N days". */
+function TaskHistory({ task }: { task: Task }) {
+  const events = useTaskHistory(task.id);
+  const now = useNow();
+  const [all, setAll] = useState(false);
+  const items = buildTimeline(task, events, new Date(now));
+  const changes = items.filter((i) => i.type === "event" && !i.synthetic).length;
+  const late = pastDeadline(task, new Date(now));
+  const SHOW = 8;
+  const shown = all || items.length <= SHOW + 1 ? items : items.slice(-SHOW);
+  return (
+    <div className="mt-1 border-t border-line pt-4">
+      <div className="flex items-center gap-2">
+        <span className="text-[13px] font-semibold">History</span>
+        <span className="ml-auto text-[12px] text-muted">{changes ? `${changes} change${changes === 1 ? "" : "s"}` : "No changes yet"}</span>
+      </div>
+      {late !== null && late > 0 && (
+        <div className="pl-push">
+          <span>
+            <b>{late} day{late === 1 ? "" : "s"} past its deadline.</b> Do it, give it a fixed time, or drop it?
+          </span>
+        </div>
+      )}
+      {shown.length < items.length && (
+        <button type="button" onClick={() => setAll(true)} className="mt-2 text-[12px] font-medium text-accent hover:underline">
+          Show all {items.length}
+        </button>
+      )}
+      <ol className="pl-hist-list">
+        {shown.map((item, i) =>
+          item.type === "gap" ? (
+            <li key={`gap-${i}`} className="pl-hist-item pl-gap">
+              <p className="text-[12.5px] italic text-muted">
+                {item.trailing ? `Nothing since. ${item.days} days.` : `Nothing changed for ${item.days} days`}
+              </p>
+            </li>
+          ) : (
+            <li
+              key={item.event.id}
+              className={`pl-hist-item ${item.synthetic ? "" : APP_WHO.has(item.event.who) ? "pl-by-app" : item.event.who === "You" ? "pl-by-you" : ""}`}
+            >
+              <p className="text-[12px] text-muted">
+                {whenText(item.event.at, new Date(now))}
+                {item.event.who && <span className="pl-hist-who">{item.event.who}</span>}
+              </p>
+              <p className="mt-px text-[13.5px] leading-snug text-ink">{item.event.text}</p>
+            </li>
+          ),
+        )}
+      </ol>
     </div>
   );
 }

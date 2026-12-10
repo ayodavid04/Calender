@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { moveLater, toggleDone, useAppState } from "@/lib/store";
+import { answerNo, answerYes, chasePerson, moveLater, toggleDone, useAppState } from "@/lib/store";
+import { waitingGroups } from "@/lib/waiting";
 import { fmtDay, fmtDuration, fmtTime, hm, todayYmd } from "@/lib/dates";
 import { blocksOn, comingUp, freeGaps, gapCandidates, isBig, overdueSplit, priorityBoxes, splitDay, type Block, type Coming } from "@/lib/home";
 import { type Box } from "@/lib/matrix";
@@ -45,7 +46,7 @@ export function HomeView() {
   const blocks = useMemo(() => blocksOn(state, today), [state, today]);
   const { earlier, current, rest } = splitDay(blocks, now);
   const gaps = freeGaps(blocks, now);
-  const untimed = state.tasks.filter((t) => t.status === "todo" && t.day === today && !t.time);
+  const untimed = state.tasks.filter((t) => t.status === "todo" && !t.waiting && t.day === today && !t.time);
   const coming = useMemo(() => comingUp(state, today), [state, today]);
   const overdue = useMemo(() => overdueSplit(state, today), [state, today]);
   const projects = sortProjects(state.projects ?? [])
@@ -238,6 +239,10 @@ export function HomeView() {
               </section>
             )}
 
+            <div className="order-6 min-w-0 shrink-0 empty:hidden">
+              <WaitingCard today={today} />
+            </div>
+
             <div className="order-7 min-w-0 shrink-0 empty:hidden">
               <HardCard today={today} />
             </div>
@@ -253,6 +258,91 @@ export function HomeView() {
     </div>
   );
 }
+
+/**
+ * What's waiting: things that need your yes (Yes / No), and what you're waiting on other people for, grouped by
+ * person with one Chase button. Hidden when nothing is waiting.
+ */
+function WaitingCard({ today }: { today: string }) {
+  const state = useAppState();
+  const ui = useUI();
+  const g = useMemo(() => waitingGroups(state, today), [state, today]);
+  if (!g.yes.length && !g.people.length && !g.onTasks.length) return null;
+  const sub = "mb-1.5 text-[12px] font-medium text-muted";
+  const row = "flex items-start gap-3 border-t border-line py-2 first:border-t-0";
+  const small = "h-[30px] px-3 text-[12.5px] py-0";
+  return (
+    <section className={card}>
+      <h2 className={cardTitle}>Waiting</h2>
+      {g.yes.length > 0 && (
+        <div className="mb-3 last:mb-0">
+          <p className={sub}>Needs your yes</p>
+          <ul>
+            {g.yes.map((t) => (
+              <li key={t.id} className={row}>
+                <button onClick={() => ui.openEdit(t.id)} className="min-w-0 flex-1 text-left">
+                  <span className="block break-words text-[13.5px] leading-snug text-ink">{t.title}</span>
+                  <span className="mt-0.5 block text-[12px] text-muted">
+                    {t.waiting!.from ? `From ${t.waiting!.from}, ` : ""}
+                    {ymdOf(t.waiting!.since) === today ? clock(new Date(t.waiting!.since).getTime()) : fmtDay(ymdOf(t.waiting!.since))}
+                  </span>
+                </button>
+                <span className="flex shrink-0 gap-1.5">
+                  <button onClick={() => answerYes(t.id)} className={`${primaryButton} ${small}`}>Yes</button>
+                  <button onClick={() => answerNo(t.id)} className={`${outlineButton} ${small}`}>No</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {g.people.length > 0 && (
+        <div className="mb-3 last:mb-0">
+          <p className={sub}>Waiting on others</p>
+          <ul>
+            {g.people.map((p) => (
+              <li key={p.who} className={row}>
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-2 text-[13.5px] text-ink">
+                    {p.who}
+                    <span className="pl-wait">{p.days === 0 ? "since today" : `${p.days} day${p.days === 1 ? "" : "s"}`}</span>
+                  </p>
+                  {p.tasks.map((t) => (
+                    <button key={t.id} onClick={() => ui.openEdit(t.id)} className="mt-0.5 block w-full break-words text-left text-[12px] leading-snug text-muted hover:text-ink">
+                      {t.title}
+                    </button>
+                  ))}
+                </div>
+                <button onClick={() => chasePerson(p.who)} className={`${outlineButton} ${small} shrink-0`}>Chase {p.who}</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {g.onTasks.length > 0 && (
+        <div className="mb-3 last:mb-0">
+          <p className={sub}>Waiting on another task</p>
+          <ul>
+            {g.onTasks.map(({ task, blocker }) => (
+              <li key={task.id} className={row}>
+                <button onClick={() => ui.openEdit(task.id)} className="min-w-0 flex-1 text-left">
+                  <span className="block break-words text-[13.5px] leading-snug text-ink">{task.title}</span>
+                  <span className="mt-0.5 block text-[12px] text-muted">After {blocker ? blocker.title : "a task that's gone"}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <p className="mt-1 text-[12px] text-muted">Waiting things stay off your calendar, so auto-move leaves them alone.</p>
+    </section>
+  );
+}
+
+const ymdOf = (iso: string) => {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 
 const HOME_BOXES: Box[] = ["do", "plan"];
 

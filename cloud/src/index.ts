@@ -372,6 +372,42 @@ async function ownerId(env: Env, b: Row): Promise<string> {
   return results[0].id;
 }
 
+/* ---------------- task history ---------------- */
+
+const MAX_HISTORY = 300;
+
+/** Saves History lines (who changed what on a task). Same id twice is ignored, so a resend does no harm. */
+async function saveHistory(env: Env, userId: string, events: unknown) {
+  if (!Array.isArray(events)) return { saved: 0 };
+  const stmts: D1PreparedStatement[] = [];
+  for (const e of events.slice(0, MAX_HISTORY) as Row[]) {
+    if (typeof e.id !== "string" || typeof e.taskId !== "string" || typeof e.at !== "string" || typeof e.text !== "string") continue;
+    stmts.push(
+      env.DB.prepare("insert into history (id, user_id, task_id, at, who, text, tag) values (?, ?, ?, ?, ?, ?, ?) on conflict (id) do nothing").bind(
+        e.id,
+        userId,
+        e.taskId,
+        e.at,
+        String(e.who ?? "You").slice(0, 40),
+        e.text.slice(0, 500),
+        typeof e.tag === "string" ? e.tag : null,
+      ),
+    );
+  }
+  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+  return { saved: stmts.length };
+}
+
+/** One task's History, oldest first. Only ever one task: the app asks when a task is opened. */
+async function taskHistory(env: Env, userId: string, taskId: string) {
+  const { results } = await env.DB.prepare(
+    `select id, task_id as taskId, at, who, text, tag from history where user_id = ? and task_id = ? order by at desc limit ${MAX_HISTORY}`,
+  )
+    .bind(userId, taskId)
+    .all();
+  return results.reverse();
+}
+
 /* ---------------- routes ---------------- */
 
 async function app(req: Request, env: Env, userId: string, path: string, url: URL): Promise<Response> {
@@ -386,6 +422,8 @@ async function app(req: Request, env: Env, userId: string, path: string, url: UR
     const b = await body();
     return json(await sync(env, userId, Number(b.since) || 0, Array.isArray(b.changes) ? (b.changes as Change[]) : []));
   }
+  if (path === "/history" && req.method === "GET") return json(await taskHistory(env, userId, url.searchParams.get("task") ?? ""));
+  if (path === "/history" && req.method === "POST") return json(await saveHistory(env, userId, (await body()).events));
   if (path === "/notes" && req.method === "GET") return json(await pullNotes(env, userId, url.searchParams.get("since")));
   if (path === "/notes" && req.method === "POST") return json(await saveNote(env, userId, await body()));
   if (path.startsWith("/files/") && req.method === "PUT") {
@@ -538,6 +576,9 @@ async function service(req: Request, env: Env, path: string): Promise<Response> 
       return json({ ok: true });
     }
     // Travinyx sales, from scripts/sales.mts on the laptop.
+    case "/svc/history":
+      // Scripts (Claude's runs) add History lines: { user_id?, events: [{ id, taskId, at, who: "Claude", text }] }
+      return json(await saveHistory(env, await ownerId(env, b), b.events));
     case "/svc/sales-push":
       return json(await salesPush(env, await ownerId(env, b), b));
     case "/svc/sales-out":

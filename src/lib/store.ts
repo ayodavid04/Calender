@@ -5,7 +5,10 @@ import { replan, type ReplanResult, type Trigger } from "./replan";
 import { todayYmd } from "./dates";
 import { routineCopiesToAdd, staleRoutineCopies } from "./routines";
 import type { RoutineDraft } from "./icsImport";
-import { DEFAULT_SETTINGS, type AppState, type Client, type Folder, type List, type NoteKind, type Project, type Routine, type Settings, type Task } from "./types";
+import { recordHistory } from "./history";
+import { describeChange, type HistoryEvent } from "./historyCore";
+import { chaseTask as chaseTaskFor, tidyWaiting } from "./waiting";
+import { DEFAULT_SETTINGS, type AppState, type Client, type Folder, type List, type NoteKind, type Project, type Routine, type Settings, type Task, type Waiting } from "./types";
 
 // Always saved in this browser; when signed in, sync.ts also keeps it in Supabase.
 const KEY = "planner:v1";
@@ -67,6 +70,37 @@ function stampChanges(prev: AppState, next: AppState): AppState {
   return { ...next, tasks, clients, projects, deleted, metaUpdatedAt: metaChanged ? now : next.metaUpdatedAt };
 }
 
+/* ---------- History: who changed what ---------- */
+
+/** Who is making the change right now. Edits are "You" unless auto-move or the app's own tidying is running. */
+let actor: { who: string; reasons?: Map<string, string> } | null = null;
+
+function asActor<T>(who: string, fn: () => T, reasons?: Map<string, string>): T {
+  const prev = actor;
+  actor = { who, reasons };
+  try {
+    return fn();
+  } finally {
+    actor = prev;
+  }
+}
+
+/** One History line per task change worth keeping (see describeChange). Only edits made on this device. */
+function historyFor(prev: AppState, next: AppState): HistoryEvent[] {
+  if (prev.tasks === next.tasks) return [];
+  const before = new Map(prev.tasks.map((t) => [t.id, t]));
+  const at = new Date().toISOString();
+  const who = actor?.who ?? "You";
+  const out: HistoryEvent[] = [];
+  for (const t of next.tasks) {
+    const b = before.get(t.id);
+    if (b === t) continue;
+    for (const line of describeChange(b, t, next, actor?.reasons?.get(t.id)))
+      out.push({ id: uid(), taskId: t.id, at, who, text: line.text, ...(line.tag ? { tag: line.tag } : {}) });
+  }
+  return out;
+}
+
 let onLocalChange: ((s: AppState) => void) | null = null;
 
 /** sync.ts listens here to push local changes up. */
@@ -75,7 +109,12 @@ export function setLocalChangeHandler(fn: ((s: AppState) => void) | null) {
 }
 
 function commit(next: AppState, source: "local" | "remote" = "local") {
-  if (source === "local") next = stampChanges(getState(), next);
+  let lines: HistoryEvent[] = [];
+  if (source === "local") {
+    const prev = getState();
+    next = stampChanges(prev, next);
+    lines = historyFor(prev, next);
+  }
   state = next;
   try {
     localStorage.setItem(KEY, JSON.stringify(next));
@@ -84,6 +123,7 @@ function commit(next: AppState, source: "local" | "remote" = "local") {
   }
   listeners.forEach((l) => l());
   if (source === "local") onLocalChange?.(next);
+  recordHistory(lines);
 }
 
 /** Swap in data that came from the other device. Doesn't trigger another upload. */
@@ -244,7 +284,8 @@ function runReplan(trigger: Trigger): ReplanResult {
   const moved = new Map(result.moves.map((m) => [m.taskId, m]));
   const stuck = new Map(result.unplaced.map((u) => [u.taskId, u]));
 
-  commit({
+  const reasons = new Map(result.moves.map((m) => [m.taskId, m.reason]));
+  asActor("Auto-move", () => commit({
     ...s,
     tasks: s.tasks.map((t) => {
       const m = moved.get(t.id);
@@ -253,7 +294,7 @@ function runReplan(trigger: Trigger): ReplanResult {
       if (u) return { ...t, issue: u.reason };
       return t;
     }),
-  });
+  }), reasons);
 
   setNotice({
     id: Date.now(),
@@ -479,4 +520,73 @@ export function deleteFolder(id: string) {
     folders: s.folders.filter((f) => f.id !== id),
     lists: s.lists.map((l) => (l.folderId === id ? { ...l, folderId: null } : l)),
   });
+}
+
+/* ---------- Waiting ---------- */
+
+/**
+ * Sets or clears what a task is waiting on. A flexible task comes off the calendar while it waits
+ * (an appointment keeps its time). Keeps the start date if it was already waiting on the same thing.
+ */
+export function setWaiting(id: string, waiting: Omit<Waiting, "since"> & { since?: string } | null) {
+  const s = getState();
+  const t = s.tasks.find((x) => x.id === id);
+  if (!t) return;
+  updateTask(id, { waiting: waiting ? normaliseWaiting(t, waiting) : null, ...(waiting && t.kind === "flexible" ? { day: null, time: null, issue: null } : {}) });
+}
+
+/** Fills in the start date: kept if it was already waiting on the same thing, else now. */
+export function normaliseWaiting(t: Task, w: Omit<Waiting, "since"> & { since?: string }): Waiting {
+  const old = t.waiting;
+  const same = old && old.on === w.on && (old.who ?? "").trim().toLowerCase() === (w.who ?? "").trim().toLowerCase() && (old.taskId ?? "") === (w.taskId ?? "");
+  return { ...w, since: same ? old!.since : (w.since ?? new Date().toISOString()), chasedAt: same ? (old!.chasedAt ?? null) : null };
+}
+
+/** "Yes": it stops waiting and goes back to normal. */
+export function answerYes(id: string) {
+  updateTask(id, { waiting: null });
+}
+
+/** "No": it's dropped. */
+export function answerNo(id: string) {
+  updateTask(id, { waiting: null, status: "wont", closedAt: new Date().toISOString() });
+}
+
+/** "Chase Nestor": one short to-do today listing everything you're waiting on them for. */
+export function chasePerson(who: string) {
+  const s = getState();
+  const key = who.trim().toLowerCase();
+  const tasks = s.tasks.filter((t) => t.status === "todo" && t.waiting?.on === "person" && (t.waiting.who ?? "").trim().toLowerCase() === key);
+  if (!tasks.length) return;
+  const today = todayYmd();
+  const now = new Date().toISOString();
+  const chase = chaseTaskFor(who, tasks, today, now);
+  const ids = new Set(tasks.map((t) => t.id));
+  commit({
+    ...s,
+    tasks: [
+      ...s.tasks.filter((t) => t.id !== chase.id).map((t) => (ids.has(t.id) ? { ...t, waiting: { ...t.waiting!, chasedAt: now } } : t)),
+      s.tasks.find((t) => t.id === chase.id) ?? chase,
+    ],
+  });
+}
+
+/** When the app opens and each new day: stop waiting on tasks that are done, and put due chases on today. */
+export function syncWaiting() {
+  const s = getState();
+  const today = todayYmd();
+  const now = new Date().toISOString();
+  const { release, chases } = tidyWaiting(s, today, now);
+  if (!release.length && !chases.length) return;
+  const free = new Set(release);
+  const chased = new Map(chases.flatMap((c) => c.covers.map((id) => [id, true] as const)));
+  asActor("Planner", () =>
+    commit({
+      ...s,
+      tasks: [
+        ...s.tasks.map((t) => (free.has(t.id) ? { ...t, waiting: null } : chased.has(t.id) ? { ...t, waiting: { ...t.waiting!, chasedAt: now } } : t)),
+        ...chases.map((c) => c.task),
+      ],
+    }),
+  );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { waitedText } from "@/lib/waiting";
 import { useMemo, useState } from "react";
 import { deleteMany, moveLater, setStatusMany, toggleDone, useAppState } from "@/lib/store";
 import { addDays, fmtDay, fmtDuration, fmtTime, parseYmd, toDate, todayYmd } from "@/lib/dates";
@@ -251,6 +252,11 @@ function TaskRow({
           </span>
           <span className="hidden shrink-0 items-center gap-2 sm:flex">
             {task.issue && !closed && <span className="text-[12px] font-medium text-danger">Doesn&apos;t fit</span>}
+            {task.waiting && !closed && (
+              <span className="pl-wait">
+                {task.waiting.on === "me" ? "Needs your yes" : task.waiting.on === "task" ? "Waiting on a task" : `Waiting on ${task.waiting.who?.trim() || "someone"}${waitedText(task.waiting, today) === "since today" ? "" : ` · ${waitedText(task.waiting, today)}`}`}
+              </span>
+            )}
             {project && (
               <span className="flex items-center gap-1 text-[12px] text-ink-2">
                 <Icon name="briefcase" size={11} className="text-muted" />

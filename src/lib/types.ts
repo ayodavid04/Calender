@@ -45,6 +45,27 @@ export interface Task {
   featureId?: string | null;
   /** On the project board: started but not finished. */
   doing?: boolean | null;
+  /** Can't move until someone else does something, another task is done, or you say yes. Auto-move leaves it alone. */
+  waiting?: Waiting | null;
+}
+
+/** What a task is waiting on: a person, another task, or your yes. */
+export type WaitOn = "person" | "task" | "me";
+
+export interface Waiting {
+  on: WaitOn;
+  /** The person, e.g. "Nestor" (on = person). */
+  who?: string | null;
+  /** The task it's waiting for (on = task). It stops waiting when that one is done. */
+  taskId?: string | null;
+  /** When it started waiting. */
+  since: string;
+  /** A "Chase Nestor" to-do lands this many days after it started waiting (or after the last chase). null = never. */
+  chaseDays?: number | null;
+  /** When the last chase to-do was made. */
+  chasedAt?: string | null;
+  /** Who is asking for your yes when it isn't you, e.g. "Claude" or "Job list" (on = me). */
+  from?: string | null;
 }
 
 export interface ChecklistItem {

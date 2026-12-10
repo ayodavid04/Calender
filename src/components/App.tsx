@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { acknowledge, saveSettings, syncRoutines, useAppState } from "@/lib/store";
+import { acknowledge, saveSettings, syncRoutines, syncWaiting, useAppState } from "@/lib/store";
+import { flushHistory } from "@/lib/history";
 import { cloudEnabled, initSync, useSync } from "@/lib/sync";
 import { registerServiceWorker, reloadWhenUpdated, resavePushSubscription } from "@/lib/push";
 import { toDate, todayYmd } from "@/lib/dates";
@@ -120,6 +121,9 @@ function Planner() {
   const day = todayYmd(new Date(now));
   useEffect(() => {
     syncRoutines();
+    // Waiting: release tasks whose blocker is done, and put due "Chase X" to-dos on today.
+    syncWaiting();
+    void flushHistory();
   }, [day]);
 
   // Keep the reminder server's idea of "3pm" in step with wherever the user is.

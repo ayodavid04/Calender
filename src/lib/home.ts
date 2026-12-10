@@ -60,7 +60,7 @@ export function isBig(t: Task): boolean {
 }
 
 const isOpenOverdue = (t: Task, today: string) =>
-  t.status === "todo" && ((t.day !== null && t.day < today) || (t.deadline !== null && t.deadline < today));
+  t.status === "todo" && !t.waiting && ((t.day !== null && t.day < today) || (t.deadline !== null && t.deadline < today));
 
 /**
  * Overdue, split in two. Old blocks are routine copies and blocks that come round again
@@ -120,7 +120,7 @@ export function comingUp(state: AppState, today: string, days = 7): Coming[] {
   const inRange = (d: string | null) => !!d && d >= from && d <= to;
   const out: Coming[] = [];
   for (const t of state.tasks) {
-    if (t.status !== "todo" || t.routineId) continue;
+    if (t.status !== "todo" || t.routineId || t.waiting) continue;
     if (t.countdown && inRange(t.day)) out.push({ key: t.id, day: t.day!, time: t.time, title: t.title, kind: "countdown", taskId: t.id });
     else if (t.kind === "fixed" && inRange(t.day)) out.push({ key: t.id, day: t.day!, time: t.time, title: t.title, kind: "event", taskId: t.id });
     else if (inRange(t.deadline)) out.push({ key: t.id, day: t.deadline!, time: null, title: t.title, kind: "deadline", taskId: t.id });
@@ -137,7 +137,7 @@ export function comingUp(state: AppState, today: string, days = 7): Coming[] {
  * then overdue to-dos that still matter, so a free gap always has a 25 minute offer.
  */
 export function gapCandidates(state: AppState, today: string, now: number, nextSteps: Task[] = [], overdue: Task[] = []): Task[] {
-  const open = state.tasks.filter((t) => t.status === "todo" && t.day === today);
+  const open = state.tasks.filter((t) => t.status === "todo" && !t.waiting && t.day === today);
   const untimed = open.filter((t) => !t.time).sort((a, b) => b.priority - a.priority);
   const missed = open
     .filter((t) => t.time && toDate(today, t.time).getTime() + t.duration * MIN <= now)

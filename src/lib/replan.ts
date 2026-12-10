@@ -60,7 +60,8 @@ interface Span {
 
 const roundUp = (ms: number) => Math.ceil(ms / STEP) * STEP;
 const overlaps = (a: Span, b: Span) => a.start < b.end && b.start < a.end;
-const isTimed = (t: Task) => t.status === "todo" && !!t.day && !!t.time;
+// A waiting flexible task neither moves nor blocks (it normally has no time anyway). A waiting appointment still blocks.
+const isTimed = (t: Task) => t.status === "todo" && !(t.waiting && t.kind === "flexible") && !!t.day && !!t.time;
 const spanOf = (t: Task): Span => {
   const start = toDate(t.day!, t.time).getTime();
   return { start, end: start + t.duration * 60000 };
@@ -98,7 +99,7 @@ export function replan({ tasks, lists, settings, routines = [], now, trigger }: 
     }
   } else {
     const t = byId.get(trigger.taskId);
-    if (!t || t.status !== "todo" || t.kind !== "flexible") return { moves: [], unplaced: [] };
+    if (!t || t.status !== "todo" || t.kind !== "flexible" || t.waiting) return { moves: [], unplaced: [] };
     queue.push({ id: t.id, reason: trigger.type === "place" ? "found a free slot" : "because you didn't get to it", from: nowMs });
     floating.add(t.id);
   }

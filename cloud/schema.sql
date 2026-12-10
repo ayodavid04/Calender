@@ -145,3 +145,15 @@ create table if not exists sales_board (
 -- D1's free plan counts rows read, so a full scan every minute would add up.
 create index if not exists items_kind on items (kind, user_id);
 create index if not exists items_task_day on items (user_id, kind, json_extract(data, '$.day'));
+
+-- Each task's History. Added 11 Dec 2026, see migrations/0002-task-history.sql.
+create table if not exists history (
+  id text primary key,
+  user_id text not null,
+  task_id text not null,
+  at text not null,
+  who text not null,
+  text text not null,
+  tag text
+);
+create index if not exists history_task on history (user_id, task_id, at);

@@ -6,6 +6,7 @@ import { fmtDay, fmtDayLong, todayYmd, ymd } from "@/lib/dates";
 import { COLUMNS, PROJECT_COLORS, STATUS_NAMES, columnOf, doneSoFar, moveToColumn, nextUp, progress, projectColor, projectTasks, sortProjects, type Column } from "@/lib/projects";
 import type { Client, Feature, Project, ProjectMethod, ProjectStatus, Task } from "@/lib/types";
 import { noteTarget } from "@/lib/home";
+import { waitedText } from "@/lib/waiting";
 import { filterNotes, slug, taskCode, useNotes, type Note } from "@/lib/notes";
 import { NoteComposer, NoteFeed, NotePost } from "./Notes";
 import { Field, Segmented, Sheet, ghostButton, inputClass, primaryButton } from "./Sheet";
@@ -768,6 +769,19 @@ function whenText(t: Task) {
   return "";
 }
 
+/** "Waiting on Nestor · 41 days", "Waiting on Logo approved", "Needs your yes". */
+function waitingLabel(t: Task, tasks: Task[], today: string): string {
+  const w = t.waiting!;
+  if (w.on === "me") return "Needs your yes";
+  if (w.on === "task") {
+    const b = w.taskId ? tasks.find((x) => x.id === w.taskId) : undefined;
+    return `After ${b ? b.title : "another task"}`;
+  }
+  const who = `Waiting on ${w.who?.trim() || "someone"}`;
+  const days = waitedText(w, today);
+  return days === "since today" ? who : `${who} · ${days}`;
+}
+
 function Card({
   task,
   part,
@@ -784,9 +798,11 @@ function Card({
   onMove: (to: Column) => void;
 }) {
   const ui = useUI();
+  const state = useAppState();
   const done = task.status === "done";
   const when = whenText(task);
   const overdue = !done && ((task.day ?? task.deadline) ?? "9999") < todayYmd();
+  const waiting = !done && task.waiting ? waitingLabel(task, state.tasks, todayYmd()) : null;
   return (
     <li
       draggable
@@ -807,10 +823,11 @@ function Card({
         </button>
         <button onClick={() => ui.openEdit(task.id)} className="flex min-w-0 flex-1 flex-col gap-1 text-left">
           <span className={`text-[13.5px] leading-snug ${done ? "text-muted line-through decoration-line-strong" : "text-ink"}`}>{task.title}</span>
-          {(part || when || task.kind === "fixed") && (
+          {(part || when || task.kind === "fixed" || waiting) && (
             <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-muted">
               {part && <span className="rounded-[4px] bg-sunken px-1.5 py-px text-ink-2">{part.title}</span>}
-              {when && <span className={overdue ? "text-danger" : ""}>{when}</span>}
+              {waiting && <span className="pl-wait">{waiting}</span>}
+              {when && <span className={overdue && !waiting ? "text-danger" : ""}>{when}</span>}
               {task.kind === "fixed" && <Icon name="lock" size={10} />}
             </span>
           )}
@@ -866,6 +883,7 @@ function Parts({ project, tasks }: { project: Project; tasks: Task[] }) {
 
 function PartCard({ project, partId, title, tasks }: { project: Project; partId: string | null; title: string; tasks: Task[] }) {
   const ui = useUI();
+  const allTasks = useAppState().tasks;
   const [adding, setAdding] = useState(false);
   const p = progress(tasks);
   const open = tasks.filter((t) => t.status === "todo").sort(byImportance);
@@ -891,6 +909,7 @@ function PartCard({ project, partId, title, tasks }: { project: Project; partId:
             <button onClick={() => ui.openEdit(t.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
               <span className="min-w-0 flex-1 truncate text-[13.5px] text-ink">{t.title}</span>
               {t.doing && <span className="shrink-0 text-[11.5px] font-medium text-accent">Doing</span>}
+              {t.waiting && <span className="pl-wait shrink-0">{waitingLabel(t, allTasks, todayYmd())}</span>}
               {whenText(t) && <span className="shrink-0 text-[11.5px] text-muted">{whenText(t)}</span>}
             </button>
           </li>

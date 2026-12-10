@@ -39,7 +39,7 @@ export function boxOf(t: Task, today: string): Box {
 export function buildMatrix(state: AppState, today: string, listId: string | null = null): Record<Box, Task[]> {
   const out: Record<Box, Task[]> = { do: [], plan: [], quick: [], later: [] };
   for (const t of state.tasks) {
-    if (t.status !== "todo") continue;
+    if (t.status !== "todo" || t.waiting) continue;
     if (t.routineId && (t.day !== today || t.priority === 0)) continue;
     if (listId && t.listId !== listId) continue;
     out[boxOf(t, today)].push(t);
