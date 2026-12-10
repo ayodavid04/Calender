@@ -11,7 +11,7 @@ import type { Client, ClientStage, Project } from "@/lib/types";
 import { Field, Segmented, Sheet, ghostButton, inputClass, primaryButton } from "./Sheet";
 import { Icon } from "./Icon";
 import { ProjectCard } from "./Projects";
-import { SyncLine, type Place } from "./Sidebar";
+import { isBrain, SyncLine, type Place } from "./Sidebar";
 import { useReadyCount } from "./Travinyx";
 import { usePref, useUI } from "./ui";
 
@@ -40,16 +40,18 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
   const [sectionsOpen, setSectionsOpen] = usePref<string[]>("sectionsOpen", []);
   const toggle = (ids: string[], set: (v: string[]) => void, id: string) => set(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
 
+  // The Brain row stays lit when the Brain was opened at one dot ("brain:<id>").
+  const isOn = (place: Place) => current === place || (place === "brain" && isBrain(current));
   const row = (place: Place, text: React.ReactNode, lead: React.ReactNode, right?: React.ReactNode) => (
     <button
       key={place}
       onClick={() => onPick(place)}
-      aria-current={current === place ? "page" : undefined}
+      aria-current={isOn(place) ? "page" : undefined}
       className={`flex h-[32px] min-w-0 flex-1 items-center gap-2.5 rounded-[var(--radius-md)] px-2.5 text-left text-[13.5px] transition-colors duration-150 ${
-        current === place ? "bg-accent-soft font-medium text-ink" : "text-ink-2 hover:bg-hover hover:text-ink"
+        isOn(place) ? "bg-accent-soft font-medium text-ink" : "text-ink-2 hover:bg-hover hover:text-ink"
       }`}
     >
-      {lead !== null && <span className={`flex w-[18px] shrink-0 justify-center ${current === place ? "text-accent" : "text-muted"}`}>{lead}</span>}
+      {lead !== null && <span className={`flex w-[18px] shrink-0 justify-center ${isOn(place) ? "text-accent" : "text-muted"}`}>{lead}</span>}
       <span className="min-w-0 flex-1 truncate">{text}</span>
       {right}
     </button>
@@ -194,6 +196,11 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
         addButton(() => ui.openList(), "New space"),
       )}
       {spacesGroupOpen && <div className="space-y-px">
+        {/* The Brain first: every space, project, task and note as one picture, with Claude's memory. */}
+        <div className="flex items-center">
+          <span className="w-[20px] shrink-0" />
+          {row("brain", "Brain", <Icon name="brain" size={16} />)}
+        </div>
         {/* Each list is a space now: its notes feed, with its to-dos one tab across. Tags stay out of sight.
             A space with sections (Travinyx > Leads, Trading > Gold > Claude's calls) folds open to them. */}
         {lists.map((l) => {

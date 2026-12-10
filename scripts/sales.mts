@@ -515,6 +515,143 @@ function memoryItems(stems: string[]) {
   return out;
 }
 
+/* ---------- the Brain: Claude's memory files and skills as dots (the app can't read the laptop) ---------- */
+
+const SKILLS_DIR = "C:/Users/ayoda/.claude/skills";
+
+/**
+ * Where a memory or skill sits in the Brain. The app finds these by name: "space:Travinyx/Websites" (a space, then its
+ * sections), "markets" (Travinyx's markets), "client:Kash", "project:Merseyside", "skills" (Claude's skills) or "claude".
+ */
+const BRAIN_SPOT: Record<string, string> = {
+  travinyx: "space:Travinyx",
+  "tx-markets": "markets",
+  "tx-content": "space:Travinyx/Content",
+  "tx-websites": "space:Travinyx/Websites",
+  kash: "client:Kash",
+  "cr-jobs": "space:Career",
+  merseyside: "project:Merseyside",
+  "ps-planner": "space:Personal",
+  "ps-sql": "project:SQL speedrun",
+  "ps-skills": "space:Personal",
+  personal: "space:Personal",
+  "tr-gold": "space:Trading/Gold",
+  "tr-claudecalls": "space:Trading/Gold/Claude's calls",
+  "tr-mycalls": "space:Trading/Gold/My calls",
+  "tr-live": "space:Trading/Gold/Live and changes",
+  hard75: "space:75 Hard",
+  "cl-skills": "skills",
+  claude: "claude",
+};
+/** Each memory file's spot, as the v8/v9 Brain mockups placed them. New files are placed by their name. */
+const MEM_SPOT: Record<string, string> = {
+  feedback_agencies_first: "cr-jobs", feedback_appointments_buzz_day_before: "ps-planner", feedback_automations_become_skills: "claude",
+  feedback_check_whole_site_before_claiming: "travinyx", feedback_cold_email_reply_first: "travinyx", feedback_cvs_use_his_base_layouts: "cr-jobs",
+  feedback_db_connections_as_jdbc_url: "ps-sql", feedback_demos_distinct_identities: "tx-websites", feedback_estimate_dont_defer: "tx-markets",
+  feedback_everything_to_github: "claude", feedback_gold_work_check_tradingframework: "tr-gold", feedback_he_writes_the_code: "merseyside",
+  feedback_learning_projects_not_cramming: "merseyside", feedback_mockups_always_two_with_real_images: "tx-websites",
+  feedback_no_em_dashes_no_ai_text: "travinyx", feedback_only_build_what_he_signed_off: "travinyx", feedback_pitch_lead_with_nestor_pain: "kash",
+  feedback_planner_edits_that_day_only: "ps-planner", feedback_planner_home_whats_next: "ps-planner", feedback_research_agents_slim: "claude",
+  feedback_short_spoken_scripts: "tx-markets", feedback_showcase_posts_speak_wider: "tx-content", feedback_state_cost_before_agent_batches: "claude",
+  feedback_trade_sites_conventional: "tx-websites", feedback_vary_ad_formats: "tx-content", feedback_warm_contacts_casual_voice: "travinyx",
+  feedback_warm_email_two_paths: "travinyx", feedback_website_standards: "tx-websites",
+  project_75_hard: "hard75", project_agency_pipeline: "cr-jobs", project_ai_agents_offer: "kash", project_argence_cinematic_site: "tx-websites",
+  project_automation_plan_oct2026: "ps-planner", project_bestie_gift: "tx-websites", project_calc_vault: "personal", project_client_dashboard_skill: "kash",
+  project_cloud_agents_portfolio: "cr-jobs", project_david_calls_scorecard: "tr-mycalls", project_desk_setups_cross_market: "tr-gold", project_dropshipping: "personal",
+  project_freedom_fibre_interview: "cr-jobs", project_gold_desk_watcher: "tr-gold", project_hosting_vercel_move: "tx-websites", project_income_content_plan: "tx-content",
+  project_jewellery_cinematic: "tx-websites", project_job_hours_benefits_constraint: "cr-jobs", project_job_search_2026: "cr-jobs", project_kash_media_drive_folders: "kash",
+  project_kash_motors: "kash", project_lead_reignition: "kash", project_lead_research_what_works: "tx-markets", project_made_tech_interview: "cr-jobs", project_mm_spark: "tx-websites",
+  project_niche_research_nov2026: "tx-markets", project_onedrive_emptied: "personal", project_personal_scheduler: "ps-planner", project_productivity_audit_oct2026: "personal",
+  project_riris_bakes: "tx-websites", project_six_demos: "tx-websites", project_skills_test_dec2026: "cl-skills", project_supabase_watcher: "ps-planner", project_tech24_luke: "travinyx",
+  project_the5ers_account_breached: "tr-live", project_trading_desk: "tr-gold", project_travinyx_agent_desk: "tx-markets", project_travinyx_market_stages: "tx-markets",
+  project_travinyx_positioning_shift: "travinyx", project_travinyx_scroll_craft_rebuild: "tx-websites", project_travinyx_site_setup: "tx-websites", project_treasury_month_end_ic: "tr-gold",
+  project_trudrive_concept: "tx-websites", project_tsmom_broker_test: "tr-gold", project_united_utilities_role: "cr-jobs", project_vbm: "tx-websites", project_watch_cinematic_demo: "tx-websites",
+  reference_bash_tool_quirks: "claude", reference_browser_marketplace_scraping: "claude", reference_codex_usage_traps: "claude", reference_drop_in_motion: "tx-websites",
+  reference_facebook_groups_leads: "tx-content", reference_fontshare_splittext_traps: "claude", reference_indeed_search_filters: "cr-jobs", reference_kling_mcp: "claude",
+  reference_local_trade_seo: "tx-websites", reference_meta_messaging_api: "kash", reference_phone_to_business_enrichment: "tx-markets", reference_pull_tiktok_photos: "claude",
+  reference_scrub_jitter_fix: "claude", reference_skill_pack_verdicts: "claude", reference_ui_demo_film: "tx-websites", reference_verifying_scroll_sites: "claude",
+  user_application_details: "cr-jobs", user_business_travinyx_pitch: "travinyx", user_kayla_irish_proof: "travinyx", user_sole_trader: "travinyx",
+};
+const SKILL_SPOT: Record<string, string> = {
+  "travinyx-outreach": "tx-markets", "travinyx-site": "tx-websites", "client-mockup": "tx-websites", "client-dashboard": "kash", "post-batch": "tx-content",
+  "kash-motors-social-content": "kash", "agency-pipeline": "cr-jobs", "cv-fit": "cr-jobs", "job-list": "cr-jobs", "gold-paper-log": "tr-claudecalls",
+  "research-loop": "tr-gold", "replay-blind-reads": "tr-mycalls", "planner-notes": "ps-planner", graphify: "claude", "intake-data": "tr-gold",
+  "design-taste-frontend": "tx-websites", teach: "ps-skills", "ad-poster": "tx-content",
+};
+/** Memories whose words stay on the laptop: the app shows only their title. */
+const PRIVATE_MEM = new Set(["user_application_details", "project_job_hours_benefits_constraint"]);
+
+/** One line for the screen: no dashes as punctuation, no email addresses, phone numbers or postcodes. */
+function screenLine(s: string, n: number) {
+  const t = s
+    .replace(/\\"/g, '"')
+    .replace(/\\\\/g, "\\")
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[email hidden]")
+    .replace(/\b0\d{2,4} ?\d{3} ?\d{3,4}\b/g, "[number hidden]")
+    .replace(/\b[A-Z]{1,2}\d{1,2}[A-Z]? \d[A-Z]{2}\b/g, "[postcode hidden]")
+    .replace(/\s+[-–—]\s+/g, ", ")
+    .replace(/[–—]/g, ", ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return clip(t, n);
+}
+
+function brainBoard() {
+  if (!existsSync(MEMORY_DIR)) return undefined;
+  const indexFile = `${MEMORY_DIR}/MEMORY.md`;
+  const index: Record<string, { title: string; hook: string }> = {};
+  for (const line of (existsSync(indexFile) ? readFileSync(indexFile, "utf8") : "").split(/\r?\n/)) {
+    const m = line.match(/^- \[(.+?)\]\(([^)]+)\.md\)\s*[—–-]+\s*(.+)$/);
+    if (m) index[m[2]] = { title: m[1], hook: m[3] };
+  }
+  const files = readdirSync(MEMORY_DIR).filter((f) => f.endsWith(".md") && f !== "MEMORY.md");
+  // [[links]] name a memory by its name, its file name or a short form of either
+  const keyOf = new Map<string, string>();
+  const raws = new Map<string, string>();
+  for (const f of files) {
+    const stem = f.slice(0, -3);
+    const raw = readFileSync(`${MEMORY_DIR}/${f}`, "utf8").replace(/\r\n/g, "\n");
+    raws.set(stem, raw);
+    const name = raw.match(/^name:\s*"?(.+?)"?\s*$/m)?.[1] ?? stem;
+    const bare = stem.replace(/^(project|feedback|reference|user)_/, "");
+    for (const k of [name, stem, stem.replace(/_/g, "-"), bare, bare.replace(/_/g, "-")]) keyOf.set(k.toLowerCase(), stem);
+  }
+  const resolve = (l: string) => {
+    const k = l.toLowerCase().replace(/_/g, "-");
+    return keyOf.get(k) ?? keyOf.get(l.toLowerCase()) ?? ["project-", "feedback-", "reference-", "user-"].map((p) => keyOf.get(p + k)).find(Boolean) ?? null;
+  };
+  const guess = (stem: string) =>
+    /(travinyx|kash|demo|site|outreach|lead|pitch)/.test(stem) ? "travinyx" : /(gold|trading|desk)/.test(stem) ? "tr-gold" : /(job|cv|interview)/.test(stem) ? "cr-jobs" : /planner/.test(stem) ? "ps-planner" : "claude";
+  const skillNames = existsSync(SKILLS_DIR) ? readdirSync(SKILLS_DIR).filter((d) => SKILL_SPOT[d] && existsSync(`${SKILLS_DIR}/${d}/SKILL.md`)) : [];
+  const memories = files.map((f) => {
+    const stem = f.slice(0, -3);
+    const raw = raws.get(stem)!;
+    const head = raw.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
+    const desc = head.match(/^description:\s*"?(.+?)"?\s*$/m)?.[1] ?? "";
+    const ix = index[stem];
+    const links = [...new Set([...raw.matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => m[1].trim()))]
+      .map((l) => (resolve(l) ? `m:${resolve(l)}` : skillNames.includes(l) ? `sk:${l}` : null))
+      .filter((l): l is string => !!l && l !== `m:${stem}`);
+    return {
+      id: stem,
+      title: screenLine(ix?.title ?? stem.replace(/^(project|feedback|reference|user)_/, "").replace(/_/g, " "), 80),
+      // MEMORY.md's line is kept current; a file's own description can be weeks old
+      body: PRIVATE_MEM.has(stem) ? "Kept in Claude's memory on the laptop." : screenLine(ix?.hook || desc, 320),
+      type: head.match(/^\s*type:\s*(\w+)/m)?.[1] ?? stem.split("_")[0],
+      when: head.match(/modified:\s*(\d{4}-\d{2}-\d{2})/)?.[1] ?? null,
+      home: BRAIN_SPOT[MEM_SPOT[stem] ?? guess(stem)] ?? "claude",
+      links,
+    };
+  });
+  const skills = skillNames.map((d) => {
+    const raw = readFileSync(`${SKILLS_DIR}/${d}/SKILL.md`, "utf8");
+    return { id: d, body: screenLine(raw.match(/^description:\s*"?(.+?)"?\s*$/m)?.[1] ?? "", 220), home: BRAIN_SPOT[SKILL_SPOT[d]] ?? "claude" };
+  });
+  // When Claude's memory last changed, so a sync with nothing new leaves this part of the board as it was.
+  const newest = Math.max(0, ...files.map((f) => statSync(`${MEMORY_DIR}/${f}`).mtimeMs), ...skillNames.map((d) => statSync(`${SKILLS_DIR}/${d}/SKILL.md`).mtimeMs));
+  return { built_at: new Date(newest || Date.now()).toISOString(), memories, skills };
+}
+
 function txBoard(contactLog: Csv) {
   const mk = txMarkets();
   const scripts: Record<string, ReturnType<typeof readScript>> = {};
@@ -555,12 +692,14 @@ async function main() {
   if (dump < 0) await down(leads, agencies, contactLog);
 
   const rows = leadRows(leads, agencies);
-  const board = { at: today, followups: followups(leads, agencies, contactLog), waiting: waiting(leads), markets: markets(), agents: agents(leads, agencies), tx: txBoard(contactLog) };
+  const board = { at: today, followups: followups(leads, agencies, contactLog), waiting: waiting(leads), markets: markets(), agents: agents(leads, agencies), tx: txBoard(contactLog), brain: brainBoard() };
   const stages = rows.reduce<Record<string, number>>((m, r) => ((m[r.stage] = (m[r.stage] ?? 0) + 1), m), {});
   console.log(`Up: ${rows.length} leads (first-time stages ${JSON.stringify(stages)}), ${board.followups.length} follow-ups, ${board.waiting.length} waiting, ${board.markets.length} markets, ${board.agents.length} agents`);
   const t = board.tx;
   console.log(`Travinyx: ${t.markets.length} markets (${t.markets.filter((m) => m.group === "calls").length} at calls), ${t.contacts.emails} emails and ${t.contacts.calls} calls in contact-log.csv, scripts for ${Object.keys(t.scripts).filter((k) => t.scripts[k]).join(", ") || "none"}, ${t.content.length} content and ${t.websites.length} website notes, board ${(JSON.stringify(board).length / 1024).toFixed(1)} KB`);
   if (!t.markets.length) console.log(`  No ${MARKETS_FILE}: the dashboard shows the markets once it exists.`);
+  const br = board.brain;
+  console.log(br ? `Brain: ${br.memories.length} memories and ${br.skills.length} skills, ${(JSON.stringify(br).length / 1024).toFixed(1)} KB` : `Brain: no memory folder at ${MEMORY_DIR}`);
   if (dump >= 0) {
     // What the app's GET /sales would return on a first pull, for testing the page without the API.
     const leadsOut = rows.map((r) => ({ id: r.id, stage: r.stage, tps: null, tps_at: null, data: r.data }));

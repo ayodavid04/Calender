@@ -87,6 +87,8 @@ export interface Board {
   agents: { id: string; name: string; does: string; last_ran: string | null; made: string; waiting?: string }[];
   /** The Travinyx dashboard's part (scripts/sales.mts). Missing until the laptop's sync has run once with it. */
   tx?: TxBoard;
+  /** Claude's memory files and skills for the Brain, from the laptop (the app can't read them there). */
+  brain?: BrainBoard;
 }
 
 /** How far a market got: at calls, dropped at the shortlist, screened then parked, dropped after calls, or not researched yet. */
@@ -113,6 +115,29 @@ export interface CallScript {
   then: string[];
   questions: [string, string][];
   before: string;
+}
+
+/** One of Claude's memory files. `home` names where it sits: "space:Travinyx/Websites", "markets", "client:Kash", "project:Merseyside", "skills" or "claude". */
+export interface BrainMemory {
+  id: string;
+  title: string;
+  body: string;
+  /** user, feedback, project or reference */
+  type: string;
+  when: string | null;
+  home: string;
+  /** The memories ("m:<id>") and skills ("sk:<name>") it links to. */
+  links: string[];
+}
+export interface BrainSkill {
+  id: string;
+  body: string;
+  home: string;
+}
+export interface BrainBoard {
+  built_at: string;
+  memories: BrainMemory[];
+  skills: BrainSkill[];
 }
 
 export interface TxBoard {

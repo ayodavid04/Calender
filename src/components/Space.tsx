@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useAppState } from "@/lib/store";
 import { fmtDay, fmtTime, todayYmd } from "@/lib/dates";
 import { noteTarget } from "@/lib/home";
@@ -8,11 +9,12 @@ import { progress, projectColor, projectTasks, sortProjects } from "@/lib/projec
 import { chipParent, childrenOf, findSection, sectionLabel, sectionPath, spacePlace, withInside } from "@/lib/spaces";
 import type { ViewId } from "@/lib/types";
 import { Icon } from "./Icon";
+import { BrainView } from "./Brain";
 import { NoteComposer, NoteFeed } from "./Notes";
 import { TaskList } from "./TaskList";
 import { useNow, usePref, useUI } from "./ui";
 
-type Tab = "all" | "session" | "decision" | "evidence" | "pictures" | "todos";
+type Tab = "all" | "session" | "decision" | "evidence" | "pictures" | "todos" | "brain";
 
 const TABS: { value: Tab; label: string; filter: Omit<NoteFilter, "space"> }[] = [
   { value: "all", label: "Everything", filter: {} },
@@ -32,7 +34,17 @@ export function SpaceView({ listId, sectionId = null, onMenu, onPick }: { listId
   const now = useNow();
   const today = todayYmd(new Date(now));
   const { notes, waiting, status } = useNotes();
-  const [tab, setTab] = usePref<Tab>(`spaceTab`, "all");
+  const [savedTab, setSavedTab] = usePref<Tab>(`spaceTab`, "all");
+  // The Brain tab lasts while you're in this space: opening a space from the sidebar shows its notes, not the picture.
+  const [brainOf, setBrainOf] = useState<string | null>(null);
+  const tab: Tab = brainOf === listId ? "brain" : savedTab === "brain" ? "all" : savedTab;
+  const setTab = (t: Tab) => {
+    if (t === "brain") setBrainOf(listId);
+    else {
+      setBrainOf(null);
+      setSavedTab(t);
+    }
+  };
   const list = state.lists.find((l) => l.id === listId);
   // A section that's been removed falls back to the whole space.
   const section = findSection(list, sectionId)?.id ?? null;
@@ -43,7 +55,7 @@ export function SpaceView({ listId, sectionId = null, onMenu, onPick }: { listId
 
   // The space's notes, or a section's and the sections inside it. The React compiler memoizes this.
   const mine = filterNotes(notes, { space: listId, sections: section ? withInside(list, section) : undefined });
-  const shown = tab === "todos" ? [] : filterNotes(mine, TABS.find((t) => t.value === tab)!.filter);
+  const shown = tab === "todos" || tab === "brain" ? [] : filterNotes(mine, TABS.find((t) => t.value === tab)!.filter);
   const todoCount = state.tasks.filter((t) => t.listId === listId && t.status === "todo" && !t.routineId).length;
   // Only offer to link the block on now when it belongs to this space.
   const onNow = noteTarget(state, now);
@@ -102,7 +114,7 @@ export function SpaceView({ listId, sectionId = null, onMenu, onPick }: { listId
             How sessions went, decisions and what you found. You and Claude write here, and later the agents.
             {waiting > 0 && status !== "local" && <span className="ml-2 font-medium text-warn">{waiting} waiting to upload</span>}
           </p>
-          {chips.length > 0 && (
+          {chips.length > 0 && tab !== "brain" && (
             <div className="thin-scroll -mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-0.5" role="group" aria-label="Sections">
               {[{ id: chipsFrom, name: chipsFrom ? `All of ${findSection(list, chipsFrom)!.name}` : "All", inside: 0 }, ...chips.map((c) => ({ id: c.id as string | null, name: c.name, inside: childrenOf(list, c.id).length }))].map((c) => {
                 const on = c.id === section;
@@ -123,7 +135,7 @@ export function SpaceView({ listId, sectionId = null, onMenu, onPick }: { listId
             </div>
           )}
           <nav className="thin-scroll -mb-px mt-3 flex gap-5 overflow-x-auto">
-            {[...TABS.map((t) => ({ value: t.value, label: t.label })), { value: "todos" as Tab, label: `To-dos${todoCount ? ` ${todoCount}` : ""}` }].map((t) => (
+            {[...TABS.map((t) => ({ value: t.value, label: t.label })), { value: "todos" as Tab, label: `To-dos${todoCount ? ` ${todoCount}` : ""}` }, { value: "brain" as Tab, label: "Brain" }].map((t) => (
               <button
                 key={t.value}
                 onClick={() => setTab(t.value)}
@@ -136,7 +148,9 @@ export function SpaceView({ listId, sectionId = null, onMenu, onPick }: { listId
           </nav>
         </header>
 
-        {tab === "todos" ? (
+        {tab === "brain" ? (
+          <BrainView key={listId} space={listId} section={section} />
+        ) : tab === "todos" ? (
           <TaskList key={`list:${listId}`} view={`list:${listId}`} onMenu={onMenu} onPick={onPick} embedded />
         ) : (
           <>
@@ -176,7 +190,7 @@ export function SpaceView({ listId, sectionId = null, onMenu, onPick }: { listId
         )}
       </div>
 
-      <aside className="thin-scroll hidden w-[300px] shrink-0 overflow-y-auto border-l border-line bg-surface px-5 py-6 xl:block">
+      <aside className={`thin-scroll hidden w-[300px] shrink-0 overflow-y-auto border-l border-line bg-surface px-5 py-6 ${tab === "brain" ? "" : "xl:block"}`}>
         <h3 className="mb-2 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-muted">In this space</h3>
         {projects.length === 0 && events.length === 0 && <p className="text-[13px] text-muted">No projects or appointments here.</p>}
         <ul>

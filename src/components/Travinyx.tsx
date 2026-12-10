@@ -137,6 +137,10 @@ export function TravinyxNav({ current, onPick }: { current: TxPlace; onPick: (p:
             Notes
             <span className="tx-aside">Travinyx space</span>
           </button>
+          <button onClick={() => onPick(`brain:${space.id}`)}>
+            <Icon name="brain" size={16} />
+            In the Brain
+          </button>
         </div>
       )}
       <div className="flex-1" />

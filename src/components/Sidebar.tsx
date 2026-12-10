@@ -13,7 +13,11 @@ import { useUI } from "./ui";
 /** The Clients screen: all projects, one client, or one project. */
 export type CrmPlace = "projects" | `client:${string}` | `project:${string}`;
 /** `tx:...` is the Travinyx dashboard: "tx:overview", "tx:markets/h2", "tx:ready/<lead id>"... */
-export type Place = "home" | "calendar" | "routines" | "matrix" | "focus" | "journal" | `tx:${string}` | CrmPlace | MsgPlace | ViewId;
+export type Place = "home" | "calendar" | "routines" | "matrix" | "focus" | "journal" | `tx:${string}` | BrainPlace | CrmPlace | MsgPlace | ViewId;
+
+/** The Brain, or the Brain opened at one dot ("brain:<id>", e.g. a space's id). */
+export type BrainPlace = "brain" | `brain:${string}`;
+export const isBrain = (p: string): p is BrainPlace => p === "brain" || p.startsWith("brain:");
 
 export const isCrm = (p: Place): p is CrmPlace => p === "projects" || p.startsWith("client:") || p.startsWith("project:");
 
