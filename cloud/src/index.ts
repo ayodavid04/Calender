@@ -441,6 +441,122 @@ async function sharedPush(env: Env, userId: string, b: Row) {
   return { changed, files: files.length };
 }
 
+/* ---------------- jobs ---------------- */
+
+const JOB_STATUS = new Set(["To apply", "Applied", "Interview", "Offer", "Rejected", "No reply", "Skipped", "", "registered", "swap"]);
+const JOB_COLS = "kind, id, data, status, on_date, interview, gone, exported, changed_at, updated_at";
+
+type JobRow = { kind: string; id: string; data: string; status: string; on_date: string | null; interview: string | null; gone: number; exported: number; changed_at: string | null; updated_at: string };
+
+/** Built as text so the stored JSON passes straight through. */
+const jobJson = (r: JobRow) =>
+  `{"kind":${JSON.stringify(r.kind)},"id":${JSON.stringify(r.id)},"status":${JSON.stringify(r.status)},"on":${JSON.stringify(r.on_date)},"iv":${JSON.stringify(r.interview)},"gone":${!!r.gone},"saved":${!!r.exported},"at":${JSON.stringify(r.changed_at)},"data":${r.data}}`;
+
+/** A time after every row already stored, so pulls by updated_at never skip one. */
+async function jobsStamp(env: Env, userId: string) {
+  const last = await env.DB.prepare("select max(updated_at) as m from jobs where user_id = ?").bind(userId).first<{ m: string | null }>();
+  const at = now();
+  return last?.m && last.m >= at ? new Date(Date.parse(last.m) + 1).toISOString() : at;
+}
+
+/** Everything changed since `since` (all of it the first time). */
+async function jobsPull(env: Env, userId: string, since: string | null) {
+  const { results } = await env.DB.prepare(`select ${JOB_COLS} from jobs where user_id = ? and updated_at > ? order by updated_at limit 3000`)
+    .bind(userId, since ?? "")
+    .all<JobRow>();
+  return `{"at":${JSON.stringify(results.length ? results[results.length - 1].updated_at : since)},"rows":[${results.map(jobJson).join(",")}]}`;
+}
+
+/** Taps in the app: the new status, date and interview of each job or agency. A job that isn't here yet needs its data. */
+async function jobsChange(env: Env, userId: string, b: Row) {
+  const list = (Array.isArray(b.changes) ? (b.changes as Row[]) : [])
+    .filter((c) => (c.kind === "job" || c.kind === "agency") && typeof c.id === "string" && c.id.length <= 1000 && JOB_STATUS.has(String(c.status ?? "")))
+    .slice(0, 400)
+    .map((c) => ({
+      kind: c.kind,
+      id: c.id,
+      status: String(c.status ?? ""),
+      on: typeof c.on === "string" ? c.on.slice(0, 10) : null,
+      iv: typeof c.iv === "string" ? c.iv.slice(0, 10) : null,
+      gone: c.gone ? 1 : 0,
+      data: c.kind === "job" && c.data && typeof c.data === "object" ? c.data : null,
+    }));
+  if (!list.length) return { at: null, saved: 0 };
+  const at = await jobsStamp(env, userId);
+  const json = JSON.stringify(list);
+  const res = await env.DB.batch([
+    env.DB.prepare(
+      `insert into jobs (user_id, kind, id, data, status, updated_at)
+       select ?1, json_extract(value, '$.kind'), json_extract(value, '$.id'), json_extract(value, '$.data'), json_extract(value, '$.status'), ?3
+       from json_each(?2) where json_extract(value, '$.data') is not null
+       on conflict (user_id, kind, id) do nothing`,
+    ).bind(userId, json, at),
+    env.DB.prepare(
+      `update jobs set status = json_extract(c.value, '$.status'), on_date = json_extract(c.value, '$.on'), interview = json_extract(c.value, '$.iv'),
+         gone = json_extract(c.value, '$.gone'), exported = 0, changed_at = ?3, updated_at = ?3
+       from json_each(?2) as c
+       where jobs.user_id = ?1 and jobs.kind = json_extract(c.value, '$.kind') and jobs.id = json_extract(c.value, '$.id')`,
+    ).bind(userId, json, at),
+  ]);
+  return { at, saved: res[1].meta.changes ?? 0 };
+}
+
+/**
+ * From the laptop: every row of the tracker. A tap the laptop hasn't written down yet (exported = 0) keeps its own
+ * status; everything else follows the tracker. Rows no longer in the tracker are marked gone, but a list that lost
+ * a lot at once is refused, because that's a broken read, not him tidying up.
+ */
+async function jobsPush(env: Env, userId: string, b: Row) {
+  const items = (Array.isArray(b.items) ? (b.items as Row[]) : []).filter((i) => typeof i.kind === "string" && typeof i.id === "string" && i.data);
+  const jobIds = items.filter((i) => i.kind === "job").map((i) => i.id);
+  const have = (await env.DB.prepare("select count(*) as n from jobs where user_id = ? and kind = 'job' and gone = 0 and exported = 1").bind(userId).first<{ n: number }>())?.n ?? 0;
+  if (!jobIds.length || (have > 20 && jobIds.length < have * 0.8 && !b.force)) throw new Error(`only ${jobIds.length} jobs sent, ${have} here: not saved (send force to allow it)`);
+  const at = await jobsStamp(env, userId);
+  const json = JSON.stringify(items);
+  const ids = JSON.stringify(items.map((i) => `${i.kind}|${i.id}`));
+  const res = await env.DB.batch([
+    env.DB.prepare(
+      `insert into jobs (user_id, kind, id, data, status, on_date, interview, updated_at)
+       select ?1, json_extract(value, '$.kind'), json_extract(value, '$.id'), json_extract(value, '$.data'), coalesce(json_extract(value, '$.status'), ''),
+         json_extract(value, '$.on'), json_extract(value, '$.iv'), ?3
+       from json_each(?2) where true
+       on conflict (user_id, kind, id) do update set
+         data = excluded.data,
+         status = case when jobs.exported = 1 then excluded.status else jobs.status end,
+         on_date = case when jobs.exported = 1 then excluded.on_date else jobs.on_date end,
+         interview = case when jobs.exported = 1 then excluded.interview else jobs.interview end,
+         gone = case when jobs.exported = 1 then 0 else jobs.gone end,
+         updated_at = excluded.updated_at
+       where jobs.data != excluded.data
+          or (jobs.exported = 1 and (jobs.gone = 1 or jobs.status != excluded.status or jobs.on_date is not excluded.on_date or jobs.interview is not excluded.interview))`,
+    ).bind(userId, json, at),
+    env.DB.prepare(
+      `update jobs set gone = 1, updated_at = ?3 where user_id = ?1 and kind in ('job', 'agency') and exported = 1 and gone = 0
+         and kind || '|' || id not in (select value from json_each(?2))`,
+    ).bind(userId, ids, at),
+  ]);
+  return { items: items.length, changed: res[0].meta.changes ?? 0, gone: res[1].meta.changes ?? 0 };
+}
+
+/** For the laptop: taps not yet in the tracker. */
+async function jobsOut(env: Env, userId: string) {
+  const { results } = await env.DB.prepare(`select ${JOB_COLS} from jobs where user_id = ? and exported = 0 order by changed_at`).bind(userId).all<JobRow>();
+  return `[${results.map(jobJson).join(",")}]`;
+}
+
+/** The laptop has saved these in the tracker. One tapped again since then stays waiting. */
+async function jobsExported(env: Env, userId: string, b: Row) {
+  const at = await jobsStamp(env, userId);
+  const r = await env.DB.prepare(
+    `update jobs set exported = 1, updated_at = ?3 from json_each(?2) as c
+     where jobs.user_id = ?1 and jobs.kind = json_extract(c.value, '$.kind') and jobs.id = json_extract(c.value, '$.id')
+       and jobs.changed_at = json_extract(c.value, '$.at')`,
+  )
+    .bind(userId, JSON.stringify(b.done ?? []), at)
+    .run();
+  return { saved: r.meta.changes ?? 0 };
+}
+
 /* ---------------- routes ---------------- */
 
 async function app(req: Request, env: Env, userId: string, path: string, url: URL): Promise<Response> {
@@ -474,6 +590,8 @@ async function app(req: Request, env: Env, userId: string, path: string, url: UR
   if (path === "/sales" && req.method === "GET") return json(await salesPull(env, userId, url.searchParams.get("since")));
   if (path === "/sales/log" && req.method === "POST") return json(await salesLog(env, userId, await body()));
   if (path.startsWith("/sales/lead/") && req.method === "PATCH") return json(await salesLead(env, userId, decodeURIComponent(path.slice(12)), await body()));
+  if (path === "/jobs" && req.method === "GET") return json(await jobsPull(env, userId, url.searchParams.get("since")));
+  if (path === "/jobs" && req.method === "POST") return json(await jobsChange(env, userId, await body()));
   if (path === "/push/subscribe" && req.method === "POST") {
     const b = await body();
     await db
@@ -622,6 +740,13 @@ async function service(req: Request, env: Env, path: string): Promise<Response> 
       return json(await salesOut(env, await ownerId(env, b)));
     case "/svc/sales-exported":
       return json(await salesExported(env, await ownerId(env, b), b));
+    // The Job tracker, from C:/dev/job-search/cv/planner_sync.py on the laptop.
+    case "/svc/jobs-push":
+      return json(await jobsPush(env, await ownerId(env, b), b));
+    case "/svc/jobs-out":
+      return json(await jobsOut(env, await ownerId(env, b)));
+    case "/svc/jobs-exported":
+      return json(await jobsExported(env, await ownerId(env, b), b));
     case "/svc/usage": {
       const r = await db.batch([
         db.prepare("select kind, count(*) as n, sum(length(data)) as bytes from items group by kind"),

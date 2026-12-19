@@ -132,12 +132,13 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
         <div className="flex">{row("shared", "Claude + Codex", <Icon name="talk" size={16} />)}</div>
       </div>
 
-      {/* Dashboards open on their own, with their own menu. Travinyx shows the firms ready to call. */}
+      {/* Travinyx opens with its own menu, and shows the firms ready to call. */}
       {heading("Dashboards")}
       <div className="space-y-px">
         <div className="flex">
           {row("tx:overview", "Travinyx", <Icon name="briefcase" size={16} />, readyToCall ? <span className="tx-count" title={`${readyToCall} ready to call`}>{readyToCall}</span> : undefined)}
         </div>
+        <div className="flex">{row("jobs", "Jobs", <Icon name="note" size={16} />)}</div>
         <div className="flex" title="Trading gets its own dashboard later">
           <div className="flex h-[32px] min-w-0 flex-1 cursor-default items-center gap-2.5 rounded-[var(--radius-md)] px-2.5 text-[13.5px] text-muted" aria-disabled="true">
             <span className="flex w-[18px] shrink-0 justify-center">
