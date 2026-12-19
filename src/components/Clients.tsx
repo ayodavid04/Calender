@@ -16,7 +16,7 @@ import { useReadyCount } from "./Travinyx";
 import { usePref, useUI } from "./ui";
 
 /**
- * The one sidebar: Home, Calendar, Priorities and Journal, then Clients (each folds open to its projects),
+ * The one sidebar: Home, Calendar, Priorities, Journal and Claude + Codex, then Clients (each folds open to its projects),
  * Personal projects (projects fold open to their parts), then Spaces (what lists became, folding open to their
  * sections). Desktop sidebar and the phone menu.
  */
@@ -129,6 +129,7 @@ export function CrmNav({ current, onPick }: { current: Place; onPick: (p: Place)
         <div className="flex">{row("calendar", "Calendar", <Icon name="calendar" size={16} />)}</div>
         <div className="flex">{row("matrix", "Priorities", <Icon name="grid" size={16} />, count(doNow))}</div>
         <div className="flex">{row("journal", "Journal", <Icon name="book" size={16} />)}</div>
+        <div className="flex">{row("shared", "Claude + Codex", <Icon name="talk" size={16} />)}</div>
       </div>
 
       {/* Dashboards open on their own, with their own menu. Travinyx shows the firms ready to call. */}

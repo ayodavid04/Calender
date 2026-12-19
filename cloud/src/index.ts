@@ -408,6 +408,39 @@ async function taskHistory(env: Env, userId: string, taskId: string) {
   return results.reverse();
 }
 
+/* ---------------- Claude + Codex ---------------- */
+
+const SHARED_NAME = /^(daily\/\d{4}-\d{2}-\d{2}-(claude|codex)|[a-z0-9-]{1,60})\.md$/;
+
+/** The small notes Claude and Codex share: every subject, and what each learned over the last days they wrote. */
+async function sharedNotes(env: Env, userId: string) {
+  const [subjects, daily] = await env.DB.batch([
+    env.DB.prepare("select name, body, updated_at from shared_notes where user_id = ? and name not like 'daily/%' order by name").bind(userId),
+    env.DB.prepare("select name, body, updated_at from shared_notes where user_id = ? and name like 'daily/%' order by name desc limit 20").bind(userId),
+  ]);
+  return [...subjects.results, ...daily.results];
+}
+
+/** From the laptop: every subject file plus recent days. A subject whose file is gone goes here too; days are kept. */
+async function sharedPush(env: Env, userId: string, b: Row) {
+  const files = ((b.files as { name: string; body: string }[]) ?? []).filter((f) => SHARED_NAME.test(f.name) && typeof f.body === "string" && f.body.length <= 6000);
+  const subjects = files.filter((f) => !f.name.startsWith("daily/")).map((f) => f.name);
+  if (!subjects.length) throw new Error("no subject files sent");
+  const at = now();
+  const stmts = files.map((f) =>
+    env.DB.prepare(
+      `insert into shared_notes (user_id, name, body, updated_at) values (?1, ?2, ?3, ?4)
+       on conflict (user_id, name) do update set body = excluded.body, updated_at = excluded.updated_at where shared_notes.body != excluded.body`,
+    ).bind(userId, f.name, f.body, at),
+  );
+  stmts.push(
+    env.DB.prepare(`delete from shared_notes where user_id = ? and name not like 'daily/%' and name not in (${subjects.map(() => "?").join(", ")})`).bind(userId, ...subjects),
+  );
+  let changed = 0;
+  for (const r of await env.DB.batch(stmts)) changed += r.meta.changes ?? 0;
+  return { changed, files: files.length };
+}
+
 /* ---------------- routes ---------------- */
 
 async function app(req: Request, env: Env, userId: string, path: string, url: URL): Promise<Response> {
@@ -424,6 +457,7 @@ async function app(req: Request, env: Env, userId: string, path: string, url: UR
   }
   if (path === "/history" && req.method === "GET") return json(await taskHistory(env, userId, url.searchParams.get("task") ?? ""));
   if (path === "/history" && req.method === "POST") return json(await saveHistory(env, userId, (await body()).events));
+  if (path === "/shared" && req.method === "GET") return json(await sharedNotes(env, userId));
   if (path === "/notes" && req.method === "GET") return json(await pullNotes(env, userId, url.searchParams.get("since")));
   if (path === "/notes" && req.method === "POST") return json(await saveNote(env, userId, await body()));
   if (path.startsWith("/files/") && req.method === "PUT") {
@@ -579,6 +613,9 @@ async function service(req: Request, env: Env, path: string): Promise<Response> 
     case "/svc/history":
       // Scripts (Claude's runs) add History lines: { user_id?, events: [{ id, taskId, at, who: "Claude", text }] }
       return json(await saveHistory(env, await ownerId(env, b), b.events));
+    case "/svc/shared-push":
+      // Claude and Codex's notes, from scripts/shared-notes.mjs on the laptop.
+      return json(await sharedPush(env, await ownerId(env, b), b));
     case "/svc/sales-push":
       return json(await salesPush(env, await ownerId(env, b), b));
     case "/svc/sales-out":

@@ -157,3 +157,12 @@ create table if not exists history (
   tag text
 );
 create index if not exists history_task on history (user_id, task_id, at);
+
+-- The notes Claude and Codex share. Added 19 Dec 2026, see migrations/0003-shared-notes.sql.
+create table if not exists shared_notes (
+  user_id text not null,
+  name text not null,      -- "trading.md", or "daily/2026-12-18-codex.md"
+  body text not null,
+  updated_at text not null,
+  primary key (user_id, name)
+);

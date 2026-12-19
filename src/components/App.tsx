@@ -31,6 +31,7 @@ import { SpaceView } from "./Space";
 import { BrainView } from "./Brain";
 import { TravinyxNav, TravinyxView, isTx } from "./Travinyx";
 import { flatSections, parseSpacePlace } from "@/lib/spaces";
+import { ClaudeCodexView } from "./ClaudeCodex";
 import { JournalView, TonightSheet, dayEntry } from "./Journal";
 import { NoteComposer } from "./Notes";
 import { SearchBox } from "./Search";
@@ -189,7 +190,7 @@ function Planner() {
     if (isCrm(p)) setLastCrm(p);
     else if (isMsg(p)) {
       if (!p.startsWith("dm:")) setLastMsgList(p);
-    } else if (p !== "home" && p !== "calendar" && p !== "routines" && p !== "matrix" && p !== "focus" && p !== "journal" && !isTx(p) && !isBrain(p)) setLastView(p);
+    } else if (p !== "home" && p !== "calendar" && p !== "routines" && p !== "matrix" && p !== "focus" && p !== "journal" && p !== "shared" && !isTx(p) && !isBrain(p)) setLastView(p);
     // Lists, tags and Completed open from the Projects panel, so the briefcase goes back to them.
     if (p.startsWith("list:") || p.startsWith("tag:") || p === "closed") setLastCrm(p as CrmPlace);
     setDrawer(false);
@@ -319,6 +320,8 @@ function Planner() {
             <FocusView onMenu={() => setDrawer(true)} />
           ) : safePlace === "journal" ? (
             <JournalView onMenu={() => setDrawer(true)} />
+          ) : safePlace === "shared" ? (
+            <ClaudeCodexView onMenu={() => setDrawer(true)} />
           ) : isTx(safePlace) ? (
             <TravinyxView place={safePlace} onMenu={() => setDrawer(true)} />
           ) : isBrain(safePlace) ? (
@@ -341,7 +344,7 @@ function Planner() {
           <TabButton active={mode === "crm" || mode === "tasks"} label="More" icon="menu" onClick={() => setDrawer(true)} />
         </nav>
         {/* Not on Messages, where it would sit over the conversation. "Add follow-up" is there instead. */}
-        {mode !== "messages" && mode !== "journal" && !safePlace.startsWith("list:") && !isBrain(safePlace) && (
+        {mode !== "messages" && mode !== "journal" && safePlace !== "shared" && !safePlace.startsWith("list:") && !isBrain(safePlace) && (
           <button
             onClick={() => ui.openQuickAdd(addDefaults)}
             className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-30 flex h-[52px] w-[52px] items-center justify-center rounded-full bg-accent text-accent-ink shadow-[0_6px_20px_rgba(47,91,216,0.35)] transition-transform duration-300 active:scale-95 md:hidden"
